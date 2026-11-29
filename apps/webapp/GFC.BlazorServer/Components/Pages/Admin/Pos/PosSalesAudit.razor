@@ -55,6 +55,10 @@
         <div class="pos-audit-progress-bar-container">
             <div class="pos-audit-progress-bar"></div>
         </div>
+        <div class="pos-audit-loading-toast shadow">
+            <span class="spinner-border spinner-border-sm text-primary me-2" role="status" aria-hidden="true"></span>
+            <span class="fw-bold">Loading data for @StartDate.ToString("MM/dd/yyyy") – @EndDate.ToString("MM/dd/yyyy")...</span>
+        </div>
     }
 
     <div class="audit-main-content">
@@ -119,7 +123,7 @@
                         }
                         else
                         {
-                            @foreach (var sale in Sales)
+                            @foreach (var sale in Sales.Take(_salesRenderLimit))
                             {
                                 var evName = GetEventNameForSale(sale);
                                 var isTab = sale.PaymentType == "TAB" || sale.ActiveEventId.HasValue;
@@ -230,6 +234,13 @@
                                         <div class="bartender">by @sale.BartenderName</div>
                                     </div>
                                     <div class="sale-amount">@sale.TotalAmount.ToString("C")</div>
+                                </div>
+                            }
+                            @if (Sales.Count > _salesRenderLimit)
+                            {
+                                <div class="p-3 text-center border-top">
+                                    <div class="text-muted fw-bold mb-2" style="font-size: 0.7rem;">Showing @_salesRenderLimit of @Sales.Count transactions</div>
+                                    <button class="btn btn-sm btn-outline-primary rounded-pill fw-bold px-3" style="font-size: 0.7rem;" @onclick="() => _salesRenderLimit += SalesRenderPageSize">SHOW MORE</button>
                                 </div>
                             }
                         }
@@ -8114,17 +8125,17 @@
                     <div class="audit-tabs-grid">
                         <div class="row g-2">
                             <div class="col-4">
-                                <button class="audit-tab-btn @(ActiveTab == "SALES" ? "active" : "") shadow-xs" @onclick='() => ActiveTab = "SALES"'>
+                                <button class="audit-tab-btn @(ActiveTab == "SALES" ? "active" : "") shadow-xs" @onclick='() => SwitchTab("SALES")'>
                                     <i class="bi bi-receipt-cutoff me-2"></i>SALES
                                 </button>
                             </div>
                             <div class="col-4">
-                                <button class="audit-tab-btn @(ActiveTab == "ITEMS" ? "active" : "") shadow-xs" @onclick='() => ActiveTab = "ITEMS"'>
+                                <button class="audit-tab-btn @(ActiveTab == "ITEMS" ? "active" : "") shadow-xs" @onclick='() => SwitchTab("ITEMS")'>
                                     <i class="bi bi-box-seam me-2"></i>ITEMS
                                 </button>
                             </div>
                             <div class="col-4">
-                                <button class="audit-tab-btn @(ActiveTab == "YIELDS" ? "active" : "") shadow-xs" @onclick='() => ActiveTab = "YIELDS"'>
+                                <button class="audit-tab-btn @(ActiveTab == "YIELDS" ? "active" : "") shadow-xs" @onclick='() => SwitchTab("YIELDS")'>
                                     <i class="bi bi-droplet me-2"></i>YIELD
                                 </button>
                             </div>
@@ -8785,7 +8796,8 @@
     
     .compact-top-bar { flex: 0 0 auto; z-index: 1000; box-shadow: 0 2px 10px rgba(0,0,0,0.02); background: white; }
     
-    .pos-audit-progress-bar-container { position: sticky; top: 0; left: 0; width: 100%; height: 3px; background-color: #e2e8f0; overflow: hidden; z-index: 1005; }
+    .pos-audit-progress-bar-container { position: sticky; top: 0; left: 0; width: 100%; height: 6px; background-color: #e2e8f0; overflow: hidden; z-index: 1005; }
+.pos-audit-loading-toast { position: fixed; top: 80px; left: 50%; transform: translateX(-50%); z-index: 2000; background: #fff; border: 1px solid #bfdbfe; border-radius: 999px; padding: 0.6rem 1.25rem; font-size: 0.8rem; color: #1e3a8a; display: flex; align-items: center; }
     .pos-audit-progress-bar { width: 100%; height: 100%; background: linear-gradient(90deg, #3b82f6, #06b6d4, #3b82f6); background-size: 200% 100%; animation: posProgressBarAnim 1.2s infinite linear; }
     @@keyframes posProgressBarAnim { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
     
@@ -11668,6 +11680,8 @@
     }
 
     private bool _isLoadingSales = false;
+    private const int SalesRenderPageSize = 200;
+    private int _salesRenderLimit = SalesRenderPageSize;
     private bool showEditDonatedStockModal = false;
     private bool isSavingEditDonatedStock = false;
     private string? editDonatedStockErrorMessage = null;
@@ -13178,7 +13192,16 @@
 
     private async Task SwitchTab(string tab)
     {
+        var previousTab = ActiveTab;
         ActiveTab = tab;
+
+        // Darts applies a full-year range; don't carry it into other tabs.
+        // Reset to the default preset so the date filter is visibly selected.
+        if (previousTab == "DARTS" && tab != "DARTS" && tab != "QUARTERS")
+        {
+            await SetPreset("today");
+        }
+
         if (tab == "INVENTORY")
         {
             await SetInventorySubTab(_inventorySubTab);
@@ -15292,6 +15315,7 @@
 
                 var allWindowSales = await salesQuery.OrderByDescending(s => s.Timestamp).ToListAsync();
                 Sales = allWindowSales;
+                _salesRenderLimit = SalesRenderPageSize;
                 _allSalesForStats = allWindowSales.Where(s => !s.IsVoided).ToList();
                 TodayTotal = _allSalesForStats.Where(s => s.PaymentType != "PAYOUT" && !s.PaymentType.Contains("PAYOUT")).Sum(s => s.TotalAmount);
 
@@ -15393,21 +15417,42 @@
             TotalTokensRedeemed = allItems.Where(i => i != null && (i.Name ?? "").Contains("(TOKEN)") && i.Price == 0).Sum(i => i.Quantity);
 
             // Calculate Item Sales Summary for ITEMS Tab
+            // PERF: build name->category lookups once instead of scanning both catalogs per sold item
+            // (a full year of sales made the old nested scan extremely slow).
+            var liqCatLookup = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var di in DbLiquorItems.Where(di => di.Name != null))
+            {
+                liqCatLookup.TryAdd(di.Name!, di.Category);
+                liqCatLookup.TryAdd(CleanProductName(di.Name!), di.Category);
+            }
+            var itemCatLookup = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var di in DbItems.Where(di => di.Name != null))
+            {
+                itemCatLookup.TryAdd(di.Name!, di.Category);
+                itemCatLookup.TryAdd(CleanProductName(di.Name!), di.Category);
+            }
+            var cleanNameCache = new Dictionary<string, string>();
+
             var cleanItems = allItems.Where(i => i != null)
                                     .Select(i => {
-                                        var cleanName = CleanProductName(i.Name);
+                                        var rawName = i.Name ?? "";
+                                        if (!cleanNameCache.TryGetValue(rawName, out var cleanName))
+                                        {
+                                            cleanName = CleanProductName(rawName);
+                                            cleanNameCache[rawName] = cleanName;
+                                        }
                                         
-                                        var dbLiq = DbLiquorItems.FirstOrDefault(di => di.Name != null && (di.Name.Equals(cleanName, StringComparison.OrdinalIgnoreCase) || CleanProductName(di.Name).Equals(cleanName, StringComparison.OrdinalIgnoreCase)));
-                                        var dbItem = DbItems.FirstOrDefault(di => di.Name != null && (di.Name.Equals(cleanName, StringComparison.OrdinalIgnoreCase) || CleanProductName(di.Name).Equals(cleanName, StringComparison.OrdinalIgnoreCase)));
+                                        liqCatLookup.TryGetValue(cleanName, out var liqCat);
+                                        itemCatLookup.TryGetValue(cleanName, out var dbItemCat);
                                         
                                         string itemCategory = "MISC";
-                                        if (dbLiq != null && !string.IsNullOrWhiteSpace(dbLiq.Category) && !dbLiq.Category.Equals("MISC", StringComparison.OrdinalIgnoreCase) && !dbLiq.Category.Equals("INHERITED", StringComparison.OrdinalIgnoreCase))
+                                        if (!string.IsNullOrWhiteSpace(liqCat) && !liqCat.Equals("MISC", StringComparison.OrdinalIgnoreCase) && !liqCat.Equals("INHERITED", StringComparison.OrdinalIgnoreCase))
                                         {
-                                            itemCategory = dbLiq.Category;
+                                            itemCategory = liqCat;
                                         }
-                                        else if (dbItem != null && !string.IsNullOrWhiteSpace(dbItem.Category) && !dbItem.Category.Equals("MISC", StringComparison.OrdinalIgnoreCase) && !dbItem.Category.Equals("INHERITED", StringComparison.OrdinalIgnoreCase))
+                                        else if (!string.IsNullOrWhiteSpace(dbItemCat) && !dbItemCat.Equals("MISC", StringComparison.OrdinalIgnoreCase) && !dbItemCat.Equals("INHERITED", StringComparison.OrdinalIgnoreCase))
                                         {
-                                            itemCategory = dbItem.Category;
+                                            itemCategory = dbItemCat;
                                         }
                                         else if (!string.IsNullOrWhiteSpace(i.Category) && !i.Category.Equals("SHIFT TOTAL", StringComparison.OrdinalIgnoreCase) && !i.Category.Equals("MISC", StringComparison.OrdinalIgnoreCase))
                                         {
