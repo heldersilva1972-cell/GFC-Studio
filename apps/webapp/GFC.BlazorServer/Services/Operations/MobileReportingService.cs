@@ -140,7 +140,8 @@ public class MobileReportingService : IMobileReportingService
         if (shiftType == "Night")
         {
             var day = await db.LotteryShifts.AsNoTracking().FirstOrDefaultAsync(s => s.ShiftDate.Date == date.Date && s.ShiftType == "Day");
-            if (day == null || day.EndingCash <= 0) return target;
+            if (day == null) return target;
+            if (day.EndingCash <= 0) return day.ExpectedCash > 0 ? day.ExpectedCash : target;
             return day.EndingCash - day.EnvelopeAmount - day.BagRefillAmount;
         }
 
@@ -166,6 +167,32 @@ public class MobileReportingService : IMobileReportingService
             .Where(s => s.ShiftDate.Date <= date.Date && (s.Status == "Submitted" || s.Status == "Draft"))
             .SumAsync(s => s.BackupBagAmount - s.BagRefillAmount);
 
+    }
+
+    public async Task<(bool NeedsReminder, string? Message)> GetPreviousShiftReminderAsync(DateTime date, string shiftType)
+    {
+        using var db = await _dbFactory.CreateDbContextAsync();
+        if (shiftType == "Night")
+        {
+            var day = await db.LotteryShifts.AsNoTracking()
+                .FirstOrDefaultAsync(s => s.ShiftDate.Date == date.Date && s.ShiftType == "Day");
+            if (day == null || (!day.IsClubClosed && (day.Status != "Submitted" || day.EndingCash <= 0)))
+            {
+                return (true, "Reminder: The Day shift has not been submitted yet. Please remind the Day shift bartender to enter their numbers and submit.");
+            }
+            return (false, null);
+        }
+        else
+        {
+            var prevDate = date.Date.AddDays(-1);
+            var lastNight = await db.LotteryShifts.AsNoTracking()
+                .FirstOrDefaultAsync(s => s.ShiftDate.Date == prevDate && s.ShiftType == "Night");
+            if (lastNight == null || (!lastNight.IsClubClosed && (lastNight.Status != "Submitted" || lastNight.EndingCash <= 0)))
+            {
+                return (true, "Reminder: Last night's Night shift has not been submitted yet. Please let a manager or the Night shift bartender know.");
+            }
+            return (false, null);
+        }
     }
 
     public async Task<bool> SaveShiftReportAsync(MobileShiftData data, string username)

@@ -1,4 +1,4 @@
-// GFC Mobile Revision: 2.43.61
+// GFC Mobile Revision: 2.43.62
 self.addEventListener('install', (event) => {
     self.skipWaiting();
 });

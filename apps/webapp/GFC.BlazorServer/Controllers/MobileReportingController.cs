@@ -93,6 +93,13 @@ public class MobileReportingController : ControllerBase
         return await _reportingService.GetCumulativeBagDebtAsync(date);
     }
 
+    [HttpGet("previous-shift-reminder")]
+    public async Task<ActionResult<object>> GetPreviousShiftReminder(DateTime date, string shiftType)
+    {
+        var (needsReminder, message) = await _reportingService.GetPreviousShiftReminderAsync(date, shiftType);
+        return Ok(new { needsReminder, message });
+    }
+
     [HttpPost("save")]
     public async Task<IActionResult> Save([FromQuery] string username, [FromBody] MobileShiftData data)
     {

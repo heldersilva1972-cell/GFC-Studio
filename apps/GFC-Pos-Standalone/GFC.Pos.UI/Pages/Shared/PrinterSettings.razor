@@ -2,6 +2,7 @@
 @inject IPrinterService PrinterService
 @inject IPrinterConfigService PrinterConfig
 @inject Blazored.Toast.Services.IToastService Toast
+@inject Microsoft.JSInterop.IJSRuntime JSRuntime
 
 <div class="settings-group">
     <div class="mb-4">
@@ -77,10 +78,34 @@
 
 @code {
     private List<UsbDeviceDto> _detectedDevices = new();
+    private bool _shiftReminderEnabled = false;
 
     protected override async Task OnInitializedAsync()
     {
         await PrinterConfig.LoadSettingsAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            var stored = await JSRuntime.InvokeAsync<string>("localStorage.getItem", "gfc_pos_shift_reminder_enabled");
+            if (bool.TryParse(stored, out bool val))
+            {
+                _shiftReminderEnabled = val;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task ToggleShiftReminder(ChangeEventArgs e)
+    {
+        if (e.Value is bool val)
+        {
+            _shiftReminderEnabled = val;
+            await JSRuntime.InvokeVoidAsync("localStorage.setItem", "gfc_pos_shift_reminder_enabled", _shiftReminderEnabled.ToString().ToLower());
+            Toast.ShowSuccess(_shiftReminderEnabled ? "Shift handover reminder enabled." : "Shift handover reminder disabled.");
+        }
     }
 
     private async Task ScanForPrinters()

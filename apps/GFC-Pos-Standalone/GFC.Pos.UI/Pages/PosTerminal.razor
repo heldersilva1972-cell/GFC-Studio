@@ -3797,6 +3797,23 @@
                                         </label>
                                     </div>
                                 </div>
+
+                                <hr class="settings-divider" />
+
+                                <div class="py-2">
+                                    <div class="settings-switch-container">
+                                        <div>
+                                            <div class="settings-switch-label mb-1">Previous Shift Unsubmitted Reminder</div>
+                                            <div class="text-muted small" style="max-width: 480px; line-height: 1.3;">Shows a reminder on login if the previous shift has not been submitted.</div>
+                                        </div>
+                                        <label class="premium-switch">
+                                            <input type="checkbox" checked="@_shiftReminderEnabled" @onchange="(e) => ToggleShiftReminder(e.Value)">
+                                            <span class="slider-track">
+                                                <span class="slider-thumb"></span>
+                                            </span>
+                                        </label>
+                                    </div>
+                                </div>
                                 
                                 <hr class="settings-divider" />
                                 
@@ -8439,39 +8456,6 @@
         }
         else if (key == ".")
         {
-            if (!_payoutInputString.Contains("."))
-            {
-                if (string.IsNullOrEmpty(_payoutInputString))
-                    _payoutInputString = "0.";
-                else
-                    _payoutInputString += ".";
-            }
-        }
-        else
-        {
-            // If there's a decimal, restrict to 2 decimal places
-            if (_payoutInputString.Contains("."))
-            {
-                var parts = _payoutInputString.Split('.');
-                if (parts[1].Length < 2)
-                    _payoutInputString += key;
-            }
-            else if (_payoutInputString.Length < 7)
-            {
-                _payoutInputString += key;
-            }
-        }
-
-        if (string.IsNullOrEmpty(_payoutInputString) || _payoutInputString == "0.")
-            _payoutAmount = 0;
-        else if (decimal.TryParse(_payoutInputString, out var val))
-            _payoutAmount = val;
-    }
-    private int _newBanquetTemplateId = 0;
-    private decimal _newBanquetAmount = 0;
-    private bool _newEventDirectCheckout = false;
-    private ActiveEvent? _selectedBanquetToAddFunds = null;
-    private decimal _addFundsAmount = 0;
     private bool _isDeductFundsMode = false;
     private bool _disposed = false;
     private bool isSyncing = false;
@@ -8917,12 +8901,49 @@
             await Task.Delay(1500);
             _showLoginSplash = false;
             StateHasChanged();
+            await CheckPreviousShiftReminderAsync();
         }
         else
         {
             Console.WriteLine($"[POS] CARD AUTH FAILED: No match for {cardNumber}");
             Toast.ShowWarning($"UNKNOWN CARD: {cardNumber}");
         }
+    }
+
+    private bool _shiftReminderEnabled = false;
+
+    private async Task ToggleShiftReminder(object? val)
+    {
+        if (val is bool b)
+        {
+            _shiftReminderEnabled = b;
+            await JSRuntime.InvokeVoidAsync("localStorage.setItem", "gfc_pos_shift_reminder_enabled", _shiftReminderEnabled.ToString().ToLower());
+            Toast.ShowSuccess(_shiftReminderEnabled ? "Shift handover reminder enabled." : "Shift handover reminder disabled.");
+        }
+    }
+
+    private async Task CheckPreviousShiftReminderAsync()
+    {
+        try
+        {
+            var enabled = await JSRuntime.InvokeAsync<string>("localStorage.getItem", "gfc_pos_shift_reminder_enabled");
+            if (!string.Equals(enabled, "true", StringComparison.OrdinalIgnoreCase)) return;
+
+            var now = DateTime.Now;
+            var shiftType = now.Hour >= 17 ? "Night" : "Day";
+            var resp = await Http.GetFromJsonAsync<PreviousShiftReminderDto>($"api/mobilereporting/previous-shift-reminder?date={now:yyyy-MM-dd}&shiftType={shiftType}");
+            if (resp?.NeedsReminder == true && !string.IsNullOrWhiteSpace(resp.Message))
+            {
+                Toast.ShowWarning(resp.Message);
+            }
+        }
+        catch { /* Non-blocking reminder */ }
+    }
+
+    private sealed class PreviousShiftReminderDto
+    {
+        public bool NeedsReminder { get; set; }
+        public string? Message { get; set; }
     }
 
     private async Task SaveIdleSettings() => await JSRuntime.InvokeVoidAsync("localStorage.setItem", "gfc_pos_idle_timeout", _idleTimeoutMinutes.ToString());
