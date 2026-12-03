@@ -1214,9 +1214,29 @@ else if (_viewMode != "imported" && _viewMode != "commissions" && _viewMode != "
                                         @dayShift.EnvelopeAmount.ToString("C2")
                                     </td>
                                     <td>
-                                        <span class="variance-pill @(dayShift.Variance < 0 ? "variance-neg" : dayShift.Variance > 0 ? "variance-pos" : "variance-zero")">
-                                            @dayShift.Variance.ToString("C2")
-                                        </span>
+                                        @{
+                                            var prevNightShift = _shifts
+                                                .Where(s => s.ShiftDate.Date == currentDay.AddDays(-1).Date &&
+                                                            string.Equals(s.ShiftType, "Night", StringComparison.OrdinalIgnoreCase) &&
+                                                            !string.Equals(s.EmployeeName, "Club Closed", StringComparison.OrdinalIgnoreCase) &&
+                                                            s.Status != "Draft")
+                                                .FirstOrDefault();
+                                            decimal? prevNightRemaining = prevNightShift != null
+                                                ? prevNightShift.EndingCash - prevNightShift.EnvelopeAmount - prevNightShift.BagRefillAmount
+                                                : null;
+                                            bool isDayHandoffMismatch = prevNightRemaining.HasValue && dayShift.StartingCash != prevNightRemaining.Value;
+                                        }
+                                        <div class="d-flex flex-column align-items-start gap-1">
+                                            <span class="variance-pill @(dayShift.Variance < 0 ? "variance-neg" : dayShift.Variance > 0 ? "variance-pos" : "variance-zero")">
+                                                @dayShift.Variance.ToString("C2")
+                                            </span>
+                                            @if (isDayHandoffMismatch)
+                                            {
+                                                <span class="badge bg-warning text-dark" style="font-size: 0.65rem;" title="Day Beginning Cash (@dayShift.StartingCash.ToString("C")) does not match previous Night remaining drawer (@prevNightRemaining!.Value.ToString("C")).">
+                                                    <i class="bi bi-exclamation-triangle-fill me-1"></i>Handoff mismatch
+                                                </span>
+                                            }
+                                        </div>
                                     </td>
                                 }
                                 <td>
@@ -1342,9 +1362,32 @@ else if (_viewMode != "imported" && _viewMode != "commissions" && _viewMode != "
                                         @nightShift.EnvelopeAmount.ToString("C2")
                                     </td>
                                     <td>
-                                        <span class="variance-pill @(nightShift.Variance < 0 ? "variance-neg" : nightShift.Variance > 0 ? "variance-pos" : "variance-zero")">
-                                            @nightShift.Variance.ToString("C2")
-                                        </span>
+                                        @{
+                                            bool isFullDayNight = nightShift.Notes != null && nightShift.Notes.Contains("[Full Day Shift]");
+                                            bool isDayClosedOrIncluded = dayShift != null && (
+                                                string.Equals(dayShift.EmployeeName, "Club Closed", StringComparison.OrdinalIgnoreCase) ||
+                                                (dayShift.Notes != null && dayShift.Notes.Contains("Included in Full Day Closeout"))
+                                            );
+                                            bool isDayIncomplete = !isFullDayNight && !isDayClosedOrIncluded && (dayShift == null || (dayShift.Status == "Draft" && (dayShift.EndingCash == 0 || dayShift.TotalSales == 0)));
+                                            bool isHandoffMismatch = !isFullDayNight && !isDayClosedOrIncluded && dayShift != null && dayShift.Status != "Draft" && nightShift.StartingCash != dayShift.EndingCash;
+                                        }
+                                        <div class="d-flex flex-column align-items-start gap-1">
+                                            <span class="variance-pill @(nightShift.Variance < 0 ? "variance-neg" : nightShift.Variance > 0 ? "variance-pos" : "variance-zero")">
+                                                @nightShift.Variance.ToString("C2")
+                                            </span>
+                                            @if (isDayIncomplete)
+                                            {
+                                                <span class="badge bg-warning text-dark" style="font-size: 0.65rem;" title="Day shift is missing or still Draft — Night variance may be inaccurate until Day shift is submitted.">
+                                                    <i class="bi bi-exclamation-triangle-fill me-1"></i>Day shift incomplete
+                                                </span>
+                                            }
+                                            else if (isHandoffMismatch)
+                                            {
+                                                <span class="badge bg-warning text-dark" style="font-size: 0.65rem;" title="Night Beginning Cash (@nightShift.StartingCash.ToString("C")) does not match Day Ending Cash (@dayShift!.EndingCash.ToString("C")).">
+                                                    <i class="bi bi-exclamation-triangle-fill me-1"></i>Handoff mismatch
+                                                </span>
+                                            }
+                                        </div>
                                     </td>
                                 }
                                 <td>

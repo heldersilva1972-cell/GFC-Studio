@@ -933,6 +933,39 @@ namespace GFC.BlazorServer.Components.Pages
                     await Task.Run(() => LotteryService.CreateShift(shift, username));
                 }
 
+                // Recalculate existing Night shift for the same day if a Day shift was saved/updated
+                if (string.Equals(shift.ShiftType, "Day", StringComparison.OrdinalIgnoreCase))
+                {
+                    var existingNight = _shifts.FirstOrDefault(s =>
+                        s.ShiftDate.Date == shift.ShiftDate.Date &&
+                        string.Equals(s.ShiftType, "Night", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(s.EmployeeName, "Club Closed", StringComparison.OrdinalIgnoreCase) &&
+                        (s.Notes == null || !s.Notes.Contains("[Full Day Shift]")));
+
+                    if (existingNight != null)
+                    {
+                        var nightEntity = await Task.Run(() => LotteryService.GetShift(existingNight.ShiftId));
+                        if (nightEntity != null)
+                        {
+                            bool dayIsClosedOrIncluded = string.Equals(shift.EmployeeName, "Club Closed", StringComparison.OrdinalIgnoreCase) ||
+                                                         (shift.Notes != null && shift.Notes.Contains("Included in Full Day Closeout"));
+
+                            decimal baseSales = dayIsClosedOrIncluded ? 0m : shift.TotalSales;
+                            decimal basePayouts = dayIsClosedOrIncluded ? 0m : shift.TotalPayouts;
+                            decimal baseCancels = dayIsClosedOrIncluded ? 0m : shift.TotalCancels;
+
+                            nightEntity.ShiftSalesActivity = nightEntity.TotalSales - baseSales;
+                            nightEntity.ShiftPayoutsActivity = nightEntity.TotalPayouts - basePayouts;
+                            nightEntity.ShiftCancelsActivity = nightEntity.TotalCancels - baseCancels;
+                            nightEntity.NetSales = nightEntity.ShiftSalesActivity - nightEntity.ShiftPayoutsActivity - nightEntity.ShiftCancelsActivity;
+                            nightEntity.ExpectedCash = nightEntity.StartingCash + nightEntity.NetSales + nightEntity.BackupBagAmount - nightEntity.BagRefillAmount - nightEntity.EnvelopeAmount;
+                            nightEntity.Variance = nightEntity.EndingCash - (nightEntity.StartingCash + nightEntity.NetSales + nightEntity.BackupBagAmount);
+
+                            await Task.Run(() => LotteryService.UpdateShift(nightEntity, username));
+                        }
+                    }
+                }
+
                 // [VARIANCE ALERT DISPATCH] Notify Connect App users if shift has a variance
                 if (Math.Abs(shift.Variance) > 0.00m)
                 {
