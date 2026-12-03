@@ -176,7 +176,7 @@ public class MobileReportingService : IMobileReportingService
         {
             var day = await db.LotteryShifts.AsNoTracking()
                 .FirstOrDefaultAsync(s => s.ShiftDate.Date == date.Date && s.ShiftType == "Day");
-            if (day == null || (!day.IsClubClosed && (day.Status != "Submitted" || day.EndingCash <= 0)))
+            if (day == null || day.Status != "Submitted" || day.EndingCash <= 0)
             {
                 return (true, "Reminder: The Day shift has not been submitted yet. Please remind the Day shift bartender to enter their numbers and submit.");
             }
@@ -187,7 +187,7 @@ public class MobileReportingService : IMobileReportingService
             var prevDate = date.Date.AddDays(-1);
             var lastNight = await db.LotteryShifts.AsNoTracking()
                 .FirstOrDefaultAsync(s => s.ShiftDate.Date == prevDate && s.ShiftType == "Night");
-            if (lastNight == null || (!lastNight.IsClubClosed && (lastNight.Status != "Submitted" || lastNight.EndingCash <= 0)))
+            if (lastNight == null || lastNight.Status != "Submitted" || lastNight.EndingCash <= 0)
             {
                 return (true, "Reminder: Last night's Night shift has not been submitted yet. Please let a manager or the Night shift bartender know.");
             }
@@ -254,6 +254,11 @@ public class MobileReportingService : IMobileReportingService
         // we PROTECT the existing values to prevent an offline accident from wiping out a final report.
         bool protectExistingValues = (existingBar.Status == "Submitted" && data.Status == "Draft");
 
+        // [Z-REPORT AUTHORITY] If a POS Z-report already recorded hours for this shift, the bartender and
+        // hours from that closeout win. The mobile report must not reassign the shift or replace the hours.
+        string? zReportOwner = data.IsRentalHall ? null
+            : await GFC.BlazorServer.Services.EmployeeIdentityHelper.GetZReportOwnerAsync(db, data.Date, data.ShiftType);
+
         if (!protectExistingValues)
         {
             // [SAFE BAR SALES]: Only update TotalSales if data.BarSales is explicitly provided and > 0,
@@ -267,7 +272,7 @@ public class MobileReportingService : IMobileReportingService
                 existingBar.TotalSales = data.BarSales.Value;
             }
 
-            if (data.TotalHours.HasValue)
+            if (data.TotalHours.HasValue && zReportOwner == null)
             {
                 existingBar.TotalHours = data.TotalHours;
             }
@@ -301,7 +306,7 @@ public class MobileReportingService : IMobileReportingService
                 existingBar.Status = data.Status;
             }
 
-            existingBar.EmployeeUsername = effectiveUsername;
+            existingBar.EmployeeUsername = zReportOwner ?? effectiveUsername;
         }
 
 
@@ -490,7 +495,9 @@ public class MobileReportingService : IMobileReportingService
                     else if (dayBar.TotalSales == 0)
                     {
                         dayBar.Notes = "[Included in Full Day Closeout]";
-                        dayBar.EmployeeUsername = effectiveUsername;
+                        // [Z-REPORT AUTHORITY] Don't reassign the Day shift if a POS Z-report recorded it.
+                        var dayZOwner = await GFC.BlazorServer.Services.EmployeeIdentityHelper.GetZReportOwnerAsync(db, targetDate, "Day");
+                        dayBar.EmployeeUsername = dayZOwner ?? effectiveUsername;
                         if (data.Status == "Submitted") dayBar.Status = "Submitted";
                         await db.SaveChangesAsync();
                     }

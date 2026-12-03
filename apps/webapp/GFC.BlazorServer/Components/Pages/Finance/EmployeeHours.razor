@@ -1608,11 +1608,14 @@
         try
         {
             using var db = await DbFactory.CreateDbContextAsync();
+            // Attribute shifts by EmployeeUsername (same rule as the grid); only fall back to Created/ModifiedBy for legacy rows with no employee.
+            var aliases = await GFC.BlazorServer.Services.EmployeeIdentityHelper.GetAliasesAsync(db, username);
             var entries = await db.BarSaleEntries.IgnoreQueryFilters().AsNoTracking()
                 .Where(e => !e.IsDeleted && 
                        (e.AdjustedSaleDate ?? e.SaleDate) >= _startDate.Date && 
                        (e.AdjustedSaleDate ?? e.SaleDate) <= _endDate.Date &&
-                       (e.EmployeeUsername == username || e.ModifiedBy == username || e.CreatedBy == username))
+                       ((e.EmployeeUsername != null && aliases.Contains(e.EmployeeUsername.Trim())) ||
+                        ((e.EmployeeUsername == null || e.EmployeeUsername.Trim() == "") && (e.ModifiedBy == username || e.CreatedBy == username))))
                 .OrderByDescending(e => (e.AdjustedSaleDate ?? e.SaleDate))
                 .ToListAsync();
 
@@ -1711,10 +1714,12 @@
         try
         {
             using var db = await DbFactory.CreateDbContextAsync();
+            var aliases = await GFC.BlazorServer.Services.EmployeeIdentityHelper.GetAliasesAsync(db, item.Username);
             var entries = await db.BarSaleEntries.IgnoreQueryFilters().AsNoTracking()
                 .Where(e => !e.IsDeleted && 
                        (e.AdjustedSaleDate ?? e.SaleDate).Date == day.Date &&
-                       (e.EmployeeUsername == item.Username || e.ModifiedBy == item.Username || e.CreatedBy == item.Username))
+                       ((e.EmployeeUsername != null && aliases.Contains(e.EmployeeUsername.Trim())) ||
+                        ((e.EmployeeUsername == null || e.EmployeeUsername.Trim() == "") && (e.ModifiedBy == item.Username || e.CreatedBy == item.Username))))
                 .ToListAsync();
 
             if (entries.Any())
@@ -2198,12 +2203,15 @@
             using var db = await DbFactory.CreateDbContextAsync();
             var startDate = new DateTime(_printSelectedYear, _printSelectedMonth, 1);
             var endDate = startDate.AddMonths(1).AddDays(-1);
+            var printUser = _printSelectedUsername;
+            var aliases = await GFC.BlazorServer.Services.EmployeeIdentityHelper.GetAliasesAsync(db, printUser);
 
             var entries = await db.BarSaleEntries.IgnoreQueryFilters().AsNoTracking()
                 .Where(e => !e.IsDeleted &&
                        (e.AdjustedSaleDate ?? e.SaleDate).Date >= startDate.Date &&
                        (e.AdjustedSaleDate ?? e.SaleDate).Date <= endDate.Date &&
-                       (e.EmployeeUsername == _printSelectedUsername || e.CreatedBy == _printSelectedUsername || e.ModifiedBy == _printSelectedUsername) &&
+                       ((e.EmployeeUsername != null && aliases.Contains(e.EmployeeUsername.Trim())) ||
+                        ((e.EmployeeUsername == null || e.EmployeeUsername.Trim() == "") && (e.CreatedBy == printUser || e.ModifiedBy == printUser))) &&
                        (e.TotalHours.HasValue && e.TotalHours.Value > 0))
                 .OrderBy(e => e.AdjustedSaleDate ?? e.SaleDate)
                 .ToListAsync();

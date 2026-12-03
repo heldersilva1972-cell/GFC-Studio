@@ -1001,7 +1001,9 @@ namespace GFC.BlazorServer.Components.Pages
                     {
                         dayBar.Notes = "[Included in Full Day Closeout]";
                         dayBar.Status = "Submitted";
-                        dayBar.EmployeeUsername = shift.CreatedBy;
+                        // [Z-REPORT AUTHORITY] Don't reassign the Day shift if a POS Z-report recorded it.
+                        var dayZOwner = await GFC.BlazorServer.Services.EmployeeIdentityHelper.GetZReportOwnerAsync(db, shift.ShiftDate.Date, "Day");
+                        dayBar.EmployeeUsername = dayZOwner ?? shift.CreatedBy;
                     }
                     await db.SaveChangesAsync();
 

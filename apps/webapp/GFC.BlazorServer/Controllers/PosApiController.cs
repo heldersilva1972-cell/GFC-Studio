@@ -1217,7 +1217,7 @@ public class PosApiController : ControllerBase
                         barEntry.ModifiedBy = reportDto.BartenderName;
                         if (!string.IsNullOrWhiteSpace(reportDto.BartenderName) && (string.IsNullOrWhiteSpace(barEntry.EmployeeUsername) || reportDto.TotalGrossSales > 0))
                         {
-                            barEntry.EmployeeUsername = reportDto.BartenderName;
+                            barEntry.EmployeeUsername = await EmployeeIdentityHelper.ResolveUsernameAsync(db, reportDto.BartenderName);
                         }
                     }
                 }
@@ -2038,12 +2038,16 @@ public class PosApiController : ControllerBase
             using var db = await _dbFactory.CreateDbContextAsync();
             var startDate = new DateTime(year, month, 1);
             var endDate = startDate.AddMonths(1).AddDays(-1);
+            // Attribute shifts by EmployeeUsername (same rule as the web Employee Hours grid);
+            // only fall back to Created/ModifiedBy for legacy rows with no employee recorded.
+            var aliases = await EmployeeIdentityHelper.GetAliasesAsync(db, username);
 
             var entries = await db.BarSaleEntries.IgnoreQueryFilters().AsNoTracking()
                 .Where(e => !e.IsDeleted &&
                        (e.AdjustedSaleDate ?? e.SaleDate).Date >= startDate.Date &&
                        (e.AdjustedSaleDate ?? e.SaleDate).Date <= endDate.Date &&
-                       (e.EmployeeUsername == username || e.CreatedBy == username || e.ModifiedBy == username) &&
+                       ((e.EmployeeUsername != null && aliases.Contains(e.EmployeeUsername.Trim())) ||
+                        ((e.EmployeeUsername == null || e.EmployeeUsername.Trim() == "") && (e.CreatedBy == username || e.ModifiedBy == username))) &&
                        (e.TotalHours.HasValue && e.TotalHours.Value > 0))
                 .OrderBy(e => e.AdjustedSaleDate ?? e.SaleDate)
                 .ToListAsync();

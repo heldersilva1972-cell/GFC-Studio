@@ -43,6 +43,26 @@ public class MobileReportingService : IMobileReportingService
         return await _http.GetFromJsonAsync<decimal>($"api/mobile-reporting/bag-debt?date={date:yyyy-MM-dd}");
     }
 
+    public async Task<(bool NeedsReminder, string? Message)> GetPreviousShiftReminderAsync(DateTime date, string shiftType)
+    {
+        try
+        {
+            var result = await _http.GetFromJsonAsync<PreviousShiftReminderResponse>($"api/mobile-reporting/previous-shift-reminder?date={date:yyyy-MM-dd}&shiftType={shiftType}");
+            return result == null ? (false, null) : (result.NeedsReminder, result.Message);
+        }
+        catch
+        {
+            // Reminder is advisory only; never block the shift report if it can't be fetched.
+            return (false, null);
+        }
+    }
+
+    private sealed class PreviousShiftReminderResponse
+    {
+        public bool NeedsReminder { get; set; }
+        public string? Message { get; set; }
+    }
+
     public async Task<bool> SaveShiftReportAsync(MobileShiftData data, string username)
     {
         var response = await _http.PostAsJsonAsync($"api/mobile-reporting/save?username={username}", data);
