@@ -50,6 +50,7 @@ public interface IPosTerminalService
     Task<EmployeeMonthlyShiftsDto?> GetEmployeeShiftsAsync(string username, int year, int month);
     bool IsTransactionInProgress { get; set; }
     Task<VersionCheckResult?> CheckForUpdatesApiAsync();
+    Task<(bool NeedsReminder, string? Message)> GetPreviousShiftReminderAsync(DateTime date, string shiftType);
 }
 
 public class VersionCheckResult

@@ -589,6 +589,29 @@ public class PosTerminalService : IPosTerminalService, IDisposable
 
     public async Task<bool> CheckConnectivityAsync() => await _connectivity.CheckServerReachableAsync();
 
+    public async Task<(bool NeedsReminder, string? Message)> GetPreviousShiftReminderAsync(DateTime date, string shiftType)
+    {
+        try
+        {
+            bool isLocal = _http.BaseAddress?.Host is "localhost" or "127.0.0.1";
+            string url = isLocal
+                ? $"https://localhost:7073/api/mobilereporting/previous-shift-reminder?date={date:yyyy-MM-dd}&shiftType={shiftType}"
+                : $"api/mobilereporting/previous-shift-reminder?date={date:yyyy-MM-dd}&shiftType={shiftType}";
+            var resp = await _http.GetFromJsonAsync<PreviousShiftReminderResponse>(url);
+            return (resp?.NeedsReminder == true, resp?.Message);
+        }
+        catch
+        {
+            return (false, null);
+        }
+    }
+
+    private sealed class PreviousShiftReminderResponse
+    {
+        public bool NeedsReminder { get; set; }
+        public string? Message { get; set; }
+    }
+
     public async Task<string> GetServerVersionAsync()
     {
         try

@@ -5756,6 +5756,26 @@
     </div>
 }
 
+@if (_showShiftReminderModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(15, 23, 42, 0.75); z-index: 99998;">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header bg-warning text-dark border-0 rounded-top-4">
+                    <h5 class="modal-title fw-black"><i class="bi bi-exclamation-triangle-fill me-2"></i>Previous Shift Reminder</h5>
+                    <button type="button" class="btn-close" @onclick="() => _showShiftReminderModal = false"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <p class="mb-0 fw-semibold text-dark">@_shiftReminderMessage</p>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-primary fw-bold px-4 rounded-pill" @onclick="() => _showShiftReminderModal = false">Got It</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @if (_showEmergencyLogin)
 {
     <div class="shift-overlay no-backdrop" style="z-index: 40000;">
@@ -8944,6 +8964,8 @@
     }
 
     private bool _shiftReminderEnabled = false;
+    private bool _showShiftReminderModal = false;
+    private string _shiftReminderMessage = "";
 
     private async Task ToggleShiftReminder(object? val)
     {
@@ -8951,7 +8973,6 @@
         {
             _shiftReminderEnabled = b;
             await JSRuntime.InvokeVoidAsync("localStorage.setItem", "gfc_pos_shift_reminder_enabled", _shiftReminderEnabled.ToString().ToLower());
-            Toast.ShowSuccess(_shiftReminderEnabled ? "Shift handover reminder enabled." : "Shift handover reminder disabled.");
         }
     }
 
@@ -8964,10 +8985,12 @@
 
             var now = DateTime.Now;
             var shiftType = now.Hour >= 17 ? "Night" : "Day";
-            var resp = await Http.GetFromJsonAsync<PreviousShiftReminderDto>($"api/mobilereporting/previous-shift-reminder?date={now:yyyy-MM-dd}&shiftType={shiftType}");
-            if (resp?.NeedsReminder == true && !string.IsNullOrWhiteSpace(resp.Message))
+            var (needsReminder, message) = await PosService.GetPreviousShiftReminderAsync(now, shiftType);
+            if (needsReminder && !string.IsNullOrWhiteSpace(message))
             {
-                Toast.ShowWarning(resp.Message);
+                _shiftReminderMessage = message;
+                _showShiftReminderModal = true;
+                await InvokeAsync(StateHasChanged);
             }
         }
         catch { /* Non-blocking reminder */ }
@@ -9363,6 +9386,7 @@
     // CSS class is applied via Blazor state on .pos-container — no JS DOM needed.
     private async Task LoadUserDisplayProfile(string username)
     {
+        _ = CheckPreviousShiftReminderAsync();
         try
         {
             var key = $"gfc-display-{username.ToLower()}";
