@@ -1,9 +1,12 @@
 @page "/np-queue"
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
 @using GFC.Core.Interfaces
+@using GFC.BlazorServer.Data
 @attribute [Authorize]
 @inject INpQueueService QueueService
 @inject IMemberHistoryService HistoryService
+@inject IDbContextFactory<GfcDbContext> DbContextFactory
 @inject GFC.BlazorServer.Services.CustomAuthenticationStateProvider AuthStateProvider
 @inject IJSRuntime JSRuntime
 @inject ILogger<NpQueue> Logger
@@ -17,6 +20,11 @@
             <p class="text-muted mb-0">Monitor and promote members waiting for Regular status.</p>
         </div>
         <div class="d-flex gap-2">
+            <button class="btn btn-outline-secondary rounded-pill px-3 fw-bold d-flex align-items-center gap-2 shadow-sm"
+                    @onclick="() => _showHistoryModal = true">
+                <i class="bi bi-clock-history"></i>
+                <span>History</span>
+            </button>
             <button class="btn btn-outline-secondary rounded-pill px-3 fw-bold d-flex align-items-center gap-2 shadow-sm"
                     @onclick="PrintQueue">
                 <i class="bi bi-printer-fill"></i>
@@ -42,8 +50,8 @@
                     <i class="bi bi-door-open-fill"></i>
                 </div>
                 <div class="stat-info">
-                    <span class="stat-value">@_slots</span>
-                    <span class="stat-label">Slots Available</span>
+                    <span class="stat-value">@_slots <span class="text-muted fs-6 fw-normal">/ 45</span></span>
+                    <span class="stat-label">Slots Available (45 Cap)</span>
                 </div>
             </div>
         </div>
@@ -293,6 +301,63 @@
 }
 
 
+@if (_showHistoryModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(15, 23, 42, 0.55); z-index: 1055;">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+                <div class="modal-header bg-white border-bottom py-3 px-4">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-clock-history text-primary fs-5"></i>
+                        <h5 class="modal-title fw-bold mb-0">Non-Portuguese Queue History</h5>
+                        <span class="badge bg-light text-dark border rounded-pill px-2 ms-1">@_npHistory.Count</span>
+                    </div>
+                    <button type="button" class="btn-close" @onclick="() => _showHistoryModal = false"></button>
+                </div>
+                <div class="modal-body p-0">
+                    @if (!_npHistory.Any())
+                    {
+                        <div class="text-center text-muted py-5">No Non-Portuguese queue promotions recorded yet.</div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th class="ps-4">Member</th>
+                                        <th>Change</th>
+                                        <th>Promoted On</th>
+                                        <th class="pe-4">Changed By</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var h in _npHistory)
+                                    {
+                                        <tr>
+                                            <td class="ps-4 fw-semibold">@h.MemberName <span class="text-muted small">(#@h.MemberId)</span></td>
+                                            <td>
+                                                <span class="badge bg-light text-dark border">@h.OldValue</span>
+                                                <i class="bi bi-arrow-right mx-1 text-muted"></i>
+                                                <span class="badge bg-success-subtle text-success border border-success-subtle">@h.NewValue</span>
+                                            </td>
+                                            <td class="text-muted small">@h.ChangeDate.ToString("MMM dd, yyyy h:mm tt")</td>
+                                            <td class="pe-4 fw-semibold">@(string.IsNullOrWhiteSpace(h.ChangedBy) ? "System" : h.ChangedBy)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer bg-light border-top py-2 px-4">
+                    <button type="button" class="btn btn-secondary rounded-pill px-4 fw-bold" @onclick="() => _showHistoryModal = false">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     private bool _loading = true;
     private bool _promoting;
@@ -302,6 +367,8 @@
     private string? _operationMessage;
     private bool _operationError;
     private NpQueueEntryDto? _pendingPromotion;
+    private List<NpHistoryItem> _npHistory = new();
+    private bool _showHistoryModal;
 
     protected override async Task OnInitializedAsync()
     {
@@ -319,6 +386,20 @@
             await Task.WhenAll(queueTask, slotsTask);
             _entries = queueTask.Result.ToList();
             _slots = slotsTask.Result;
+
+            using var db = await DbContextFactory.CreateDbContextAsync();
+            _npHistory = await db.Database.SqlQueryRaw<NpHistoryItem>(@"
+                SELECT TOP 100
+                    h.MemberID AS MemberId,
+                    COALESCE(m.LastName + ', ' + m.FirstName, 'Member #' + CAST(h.MemberID AS varchar(20))) AS MemberName,
+                    COALESCE(h.OldValue, '') AS OldValue,
+                    COALESCE(h.NewValue, '') AS NewValue,
+                    h.ChangeDate,
+                    COALESCE(h.ChangedBy, '') AS ChangedBy
+                FROM MemberChangeHistory h
+                LEFT JOIN Members m ON h.MemberID = m.MemberID
+                WHERE h.FieldName = 'Status' AND (h.OldValue LIKE '%NP%' OR h.NewValue LIKE '%NP%')
+                ORDER BY h.ChangeDate DESC").ToListAsync();
         }
         catch (Exception ex)
         {
@@ -532,6 +613,16 @@
         {
             Logger.LogWarning(ex, "[NPQueue] Failed to log history for member {Member}", memberId);
         }
+    }
+
+    private class NpHistoryItem
+    {
+        public int MemberId { get; set; }
+        public string MemberName { get; set; } = string.Empty;
+        public string OldValue { get; set; } = string.Empty;
+        public string NewValue { get; set; } = string.Empty;
+        public DateTime ChangeDate { get; set; }
+        public string ChangedBy { get; set; } = string.Empty;
     }
 }
 

@@ -1,11 +1,14 @@
 @page "/life-eligibility"
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
 @using GFC.Core.Interfaces
+@using GFC.BlazorServer.Data
 @attribute [Authorize]
 @inject ILifeEligibilityService LifeService
 @inject IMemberRepository MemberRepository
 @inject MemberService MemberService
 @inject IMemberHistoryService HistoryService
+@inject IDbContextFactory<GfcDbContext> DbContextFactory
 @inject GFC.BlazorServer.Services.CustomAuthenticationStateProvider AuthStateProvider
 @inject IJSRuntime JSRuntime
 @inject ILogger<LifeEligibility> Logger
@@ -23,6 +26,11 @@
                 <input class="form-check-input" type="checkbox" id="upcomingSwitch" @bind="_includeUpcoming" @bind:after="OnFilterChanged" />
                 <label class="form-check-label fw-bold text-secondary" for="upcomingSwitch">Include next 12 months</label>
             </div>
+            <button class="btn btn-outline-secondary rounded-pill px-3 fw-bold d-flex align-items-center gap-2 shadow-sm"
+                    @onclick="() => _showHistoryModal = true">
+                <i class="bi bi-clock-history"></i>
+                <span>History</span>
+            </button>
             <button class="btn btn-outline-secondary rounded-pill px-3 fw-bold d-flex align-items-center gap-2 shadow-sm"
                     @onclick="PrintList">
                 <i class="bi bi-printer-fill"></i>
@@ -253,10 +261,71 @@
 }
 
 
+@if (_showHistoryModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(15, 23, 42, 0.55); z-index: 1055;">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+                <div class="modal-header bg-white border-bottom py-3 px-4">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-clock-history text-primary fs-5"></i>
+                        <h5 class="modal-title fw-bold mb-0">Life Conversion History</h5>
+                        <span class="badge bg-light text-dark border rounded-pill px-2 ms-1">@_conversionHistory.Count</span>
+                    </div>
+                    <button type="button" class="btn-close" @onclick="() => _showHistoryModal = false"></button>
+                </div>
+                <div class="modal-body p-0">
+                    @if (!_conversionHistory.Any())
+                    {
+                        <div class="text-center text-muted py-5">No Life status conversions recorded yet.</div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th class="ps-4">Member</th>
+                                        <th>Change</th>
+                                        <th>Eligible Date</th>
+                                        <th>Converted On</th>
+                                        <th class="pe-4">Changed By</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var h in _conversionHistory)
+                                    {
+                                        <tr>
+                                            <td class="ps-4 fw-semibold">@h.MemberName <span class="text-muted small">(#@h.MemberId)</span></td>
+                                            <td>
+                                                <span class="badge bg-light text-dark border">@h.OldValue</span>
+                                                <i class="bi bi-arrow-right mx-1 text-muted"></i>
+                                                <span class="badge bg-success-subtle text-success border border-success-subtle">@h.NewValue</span>
+                                            </td>
+                                            <td class="text-muted small">@(h.EligibleDate.HasValue ? h.EligibleDate.Value.ToString("MMM dd, yyyy") : "—")</td>
+                                            <td class="text-muted small">@h.ChangeDate.ToString("MMM dd, yyyy h:mm tt")</td>
+                                            <td class="pe-4 fw-semibold">@(string.IsNullOrWhiteSpace(h.ChangedBy) ? "System" : h.ChangedBy)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer bg-light border-top py-2 px-4">
+                    <button type="button" class="btn btn-secondary rounded-pill px-4 fw-bold" @onclick="() => _showHistoryModal = false">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     private bool _loading = true;
     private bool _includeUpcoming;
     private List<LifeEligibilityDto> _members = new();
+    private List<LifeConversionHistoryItem> _conversionHistory = new();
+    private bool _showHistoryModal;
     private string? _errorMessage;
     private string? _operationMessage;
     private bool _operationError;
@@ -275,6 +344,23 @@
         try
         {
             _members = (await LifeService.GetEligibleMembersAsync(_includeUpcoming)).ToList();
+
+            using var db = await DbContextFactory.CreateDbContextAsync();
+            _conversionHistory = await db.Database.SqlQueryRaw<LifeConversionHistoryItem>(@"
+                SELECT TOP 100
+                    h.MemberID AS MemberId,
+                    COALESCE(m.LastName + ', ' + m.FirstName, 'Member #' + CAST(h.MemberID AS varchar(20))) AS MemberName,
+                    COALESCE(h.OldValue, '') AS OldValue,
+                    COALESCE(h.NewValue, '') AS NewValue,
+                    h.ChangeDate,
+                    COALESCE(h.ChangedBy, '') AS ChangedBy,
+                    m.LifeEligibleDate,
+                    m.DateOfBirth,
+                    COALESCE(m.RegularSince, m.AcceptedDate) AS RegularSince
+                FROM MemberChangeHistory h
+                LEFT JOIN Members m ON h.MemberID = m.MemberID
+                WHERE h.FieldName = 'Status' AND (h.NewValue = 'LIFE' OR h.OldValue = 'LIFE')
+                ORDER BY h.ChangeDate DESC").ToListAsync();
         }
         catch (Exception ex)
         {
@@ -452,6 +538,31 @@
         var jsonHtml = System.Text.Json.JsonSerializer.Serialize(sb.ToString());
         var script = "var printWin = window.open('', '_blank', 'width=850,height=1000'); if (printWin) { printWin.document.write(" + jsonHtml + "); printWin.document.close(); }";
         await JSRuntime.InvokeVoidAsync("eval", script);
+    }
+
+    private class LifeConversionHistoryItem
+    {
+        public int MemberId { get; set; }
+        public string MemberName { get; set; } = string.Empty;
+        public string OldValue { get; set; } = string.Empty;
+        public string NewValue { get; set; } = string.Empty;
+        public DateTime ChangeDate { get; set; }
+        public string ChangedBy { get; set; } = string.Empty;
+        public DateTime? LifeEligibleDate { get; set; }
+        public DateTime? DateOfBirth { get; set; }
+        public DateTime? RegularSince { get; set; }
+
+        public DateTime? EligibleDate
+        {
+            get
+            {
+                if (LifeEligibleDate.HasValue) return LifeEligibleDate;
+                if (!RegularSince.HasValue || !DateOfBirth.HasValue) return null;
+                var minServiceDate = RegularSince.Value.Date.AddYears(15);
+                var minAgeDate = DateOfBirth.Value.Date.AddYears(65);
+                return minServiceDate > minAgeDate ? minServiceDate : minAgeDate;
+            }
+        }
     }
 }
 
