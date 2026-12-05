@@ -1544,7 +1544,7 @@ namespace GFC.BlazorServer.Services
                         ? $"Bar Sales - Full Day Shift ({b.EmployeeUsername ?? "Staff"})" 
                         : $"Bar Sales - Shift {shiftName} ({b.EmployeeUsername ?? "Staff"})",
                     Amount = b.TotalSales,
-                    SourceUrl = "/finance/bar-sales"
+                    SourceUrl = "/admin/pos-audit"
                 });
             }
 
@@ -1562,7 +1562,7 @@ namespace GFC.BlazorServer.Services
                         Date = d,
                         Stream = "Bar Sales",
                         Details = $"No Bar Sales entry recorded for {d:ddd, MMM dd, yyyy}",
-                        ActionUrl = "/finance/bar-sales"
+                        ActionUrl = "/admin/pos-audit"
                     });
                 }
             }
