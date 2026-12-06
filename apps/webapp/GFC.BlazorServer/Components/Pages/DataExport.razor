@@ -8,6 +8,8 @@
 @inject GFC.BlazorServer.Services.IBlazorSystemSettingsService SettingsService
 @inject CustomAuthenticationStateProvider AuthStateProvider
 @inject IUserManagementService UserService
+@inject Microsoft.EntityFrameworkCore.IDbContextFactory<GFC.BlazorServer.Data.GfcDbContext> DbFactory
+@using Microsoft.EntityFrameworkCore
 @using System.IO
 
 <PageTitle>Data Export - GFC Membership</PageTitle>
@@ -79,6 +81,49 @@
                             <strong>Lottery Shifts</strong>
                             <small class="d-block text-muted">All lottery sales shift records</small>
                         </label>
+                    </div>
+
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" id="zreports" @bind="_options.IncludeZReports" />
+                        <label class="form-check-label" for="zreports">
+                            <strong>Z-Reports</strong>
+                            <small class="d-block text-muted">All POS Z-Report shift closeouts, bartenders, and totals</small>
+                        </label>
+                        @if (_options.IncludeZReports)
+                        {
+                            <div class="p-2 mt-2 bg-light border rounded">
+                                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                    <label class="small fw-semibold mb-0">Year:</label>
+                                    <select class="form-select form-select-sm" style="width: auto;" @bind="_selectedExportYear">
+                                        <option value="0">All Years</option>
+                                        @for (int y = DateTime.Today.Year; y >= DateTime.Today.Year - 3; y--)
+                                        {
+                                            <option value="@y">@y</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div class="d-flex flex-wrap gap-1">
+                                    @for (int m = 1; m <= 12; m++)
+                                    {
+                                        var monthNum = m;
+                                        var isSelected = _selectedExportMonths.Contains(monthNum);
+                                        <button type="button"
+                                                class="btn btn-sm @(isSelected ? "btn-primary" : "btn-outline-secondary bg-white") py-0 px-2"
+                                                style="font-size: 0.72rem;"
+                                                @onclick="() => ToggleExportMonth(monthNum)">
+                                            @(new DateTime(2000, monthNum, 1).ToString("MMM"))
+                                        </button>
+                                    }
+                                    @if (_selectedExportMonths.Any())
+                                    {
+                                        <button type="button" class="btn btn-sm btn-link text-danger py-0 px-1" style="font-size: 0.72rem;" @onclick="() => _selectedExportMonths.Clear()">Clear</button>
+                                    }
+                                </div>
+                                <div class="text-muted mt-1" style="font-size: 0.72rem;">
+                                    <i class="bi bi-info-circle me-1"></i>Leave months unselected to export the whole year.
+                                </div>
+                            </div>
+                        }
                     </div>
 
                     <div class="form-check mb-3">
@@ -179,6 +224,47 @@
         </div>
     </div>
 
+    <div class="card mb-4">
+        <div class="card-header">
+            <h3><i class="bi bi-file-earmark-pdf me-2 text-danger"></i>Z-Reports (PDF Receipt Export)</h3>
+        </div>
+        <div class="card-body">
+            <p class="text-muted mb-3">Download the actual printed Z-Report receipts as a PDF (one per page). Select a Year and optionally click specific months, or leave all months unselected to download the full year.</p>
+            <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+                <div class="d-flex align-items-center gap-2">
+                    <label class="small fw-semibold mb-0">Year:</label>
+                    <select class="form-select form-select-sm" style="width: auto;" @bind="_selectedExportYear">
+                        <option value="0">All Years</option>
+                        @for (int y = DateTime.Today.Year; y >= DateTime.Today.Year - 3; y--)
+                        {
+                            <option value="@y">@y</option>
+                        }
+                    </select>
+                </div>
+                <div class="d-flex flex-wrap gap-1">
+                    @for (int m = 1; m <= 12; m++)
+                    {
+                        var monthNum = m;
+                        var isSelected = _selectedExportMonths.Contains(monthNum);
+                        <button type="button"
+                                class="btn btn-sm @(isSelected ? "btn-primary" : "btn-outline-secondary bg-white") py-0 px-2"
+                                style="font-size: 0.75rem;"
+                                @onclick="() => ToggleExportMonth(monthNum)">
+                            @(new DateTime(2000, monthNum, 1).ToString("MMM"))
+                        </button>
+                    }
+                    @if (_selectedExportMonths.Any())
+                    {
+                        <button type="button" class="btn btn-sm btn-link text-danger py-0 px-1" style="font-size: 0.75rem;" @onclick="() => _selectedExportMonths.Clear()">Clear</button>
+                    }
+                </div>
+            </div>
+            <button class="btn btn-danger" @onclick="ExportZReportsToPdfAsync" disabled="@_isExporting">
+                <i class="bi bi-file-earmark-pdf me-2"></i>Download Z-Reports PDF
+            </button>
+        </div>
+    </div>
+
     <!-- Import Section -->
     <div class="card mb-4 border-warning">
         <div class="card-header bg-warning-subtle text-dark">
@@ -271,6 +357,79 @@
         }
     }
 
+    private int _selectedExportYear = DateTime.Today.Year;
+    private HashSet<int> _selectedExportMonths = new();
+
+    private void ToggleExportMonth(int month)
+    {
+        if (!_selectedExportMonths.Add(month))
+        {
+            _selectedExportMonths.Remove(month);
+        }
+    }
+
+    private async Task ExportZReportsToPdfAsync()
+    {
+        _errorMessage = null;
+        _successMessage = null;
+
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+            var zQuery = db.PosZReports.AsNoTracking().AsQueryable();
+            if (_selectedExportYear > 0)
+            {
+                zQuery = zQuery.Where(z => z.Timestamp.Year == _selectedExportYear);
+            }
+            if (_selectedExportMonths.Any())
+            {
+                var months = _selectedExportMonths.ToList();
+                zQuery = zQuery.Where(z => months.Contains(z.Timestamp.Month));
+            }
+
+            var reports = await zQuery.OrderByDescending(z => z.Timestamp).ToListAsync();
+            if (!reports.Any())
+            {
+                _errorMessage = "No Z-Reports found for the selected Year/Month filter.";
+                return;
+            }
+
+            var sb = new System.Text.StringBuilder();
+            sb.Append("<html><head><title>Z-Reports PDF</title><style>");
+            sb.Append("@page{size:letter portrait;margin:0.3in;}");
+            sb.Append("body{font-family:'Courier New',Courier,monospace;margin:0;background:#fff;color:#000;}");
+            sb.Append(".receipt{max-width:460px;margin:0 auto;padding:8px;white-space:pre-wrap;font-size:9.5px;line-height:1.15;page-break-inside:avoid;break-inside:avoid;page-break-after:always;break-after:page;}");
+            sb.Append(".receipt:last-child{page-break-after:auto;break-after:auto;}");
+            sb.Append("</style></head><body>");
+
+            foreach (var z in reports)
+            {
+                var text = GFC.BlazorServer.Services.ZReportReceiptFormatter.BuildZReportReceiptText(
+                    z.Id,
+                    z.Timestamp,
+                    z.TerminalName ?? "TERMINAL 1",
+                    z.BartenderName ?? "N/A",
+                    z.CashTotal,
+                    z.TotalGrossSales,
+                    z.TokenCredits ?? 0,
+                    z.SalesSummaryJson ?? "{}",
+                    z.BanquetSummaryJson ?? "[]",
+                    z.InventoryPullsJson ?? "[]"
+                );
+                var encoded = System.Net.WebUtility.HtmlEncode(text);
+                sb.Append($"<div class='receipt'>{encoded}</div>");
+            }
+
+            sb.Append("</body></html>");
+            var html = sb.ToString();
+            await JSRuntime.InvokeVoidAsync("eval", $"var w = window.open('', '_blank'); w.document.write({System.Text.Json.JsonSerializer.Serialize(html)}); w.document.close(); w.focus(); setTimeout(function(){{ w.print(); }}, 300);");
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Error generating Z-Reports PDF: {ex.Message}";
+        }
+    }
+
     private void SelectAll()
     {
         _options.IncludeMembers = true;
@@ -279,6 +438,7 @@
         _options.IncludePhysicalKeys = true;
         _options.IncludeLotteryShifts = true;
         _options.IncludeBarSales = true;
+        _options.IncludeZReports = true;
         _options.IncludeBoardMembers = true;
         _options.IncludeNpQueue = true;
         _options.IncludeLifeEligibility = true;
@@ -295,6 +455,7 @@
         _options.IncludePhysicalKeys = false;
         _options.IncludeLotteryShifts = false;
         _options.IncludeBarSales = false;
+        _options.IncludeZReports = false;
         _options.IncludeBoardMembers = false;
         _options.IncludeNpQueue = false;
         _options.IncludeLifeEligibility = false;
@@ -357,7 +518,7 @@
     {
         // Check if at least one option is selected
         if (!_options.IncludeMembers && !_options.IncludeDues && !_options.IncludeKeyCards &&
-            !_options.IncludePhysicalKeys && !_options.IncludeLotteryShifts && !_options.IncludeBarSales && !_options.IncludeBoardMembers && 
+            !_options.IncludePhysicalKeys && !_options.IncludeLotteryShifts && !_options.IncludeBarSales && !_options.IncludeZReports && !_options.IncludeBoardMembers && 
             !_options.IncludeNpQueue && !_options.IncludeLifeEligibility && !_options.IncludeUsers && !_options.IncludeSignInNumberDraw && !_options.IncludePagePermissions)
         {
             _errorMessage = "Please select at least one data type to export.";
@@ -387,6 +548,9 @@
                 IncludeUsers = _options.IncludeUsers,
                 IncludeSignInNumberDraw = _options.IncludeSignInNumberDraw,
                 IncludeBarSales = _options.IncludeBarSales,
+                IncludeZReports = _options.IncludeZReports,
+                FilterYear = _selectedExportYear > 0 ? _selectedExportYear : null,
+                FilterMonths = _selectedExportMonths.ToList(),
                 IncludePagePermissions = _options.IncludePagePermissions
             };
 
@@ -410,6 +574,7 @@
             if (_options.IncludePhysicalKeys) selectedNames.Add("PhysicalKeys");
             if (_options.IncludeLotteryShifts) selectedNames.Add("LotteryShifts");
             if (_options.IncludeBarSales) selectedNames.Add("BarSales");
+            if (_options.IncludeZReports) selectedNames.Add("ZReports");
             if (_options.IncludeBoardMembers) selectedNames.Add("BoardMembers");
             if (_options.IncludeNpQueue) selectedNames.Add("NPQueue");
             if (_options.IncludeLifeEligibility) selectedNames.Add("LifeEligible");

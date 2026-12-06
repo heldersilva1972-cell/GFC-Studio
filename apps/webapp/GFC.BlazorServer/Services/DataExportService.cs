@@ -69,6 +69,8 @@ namespace GFC.BlazorServer.Services
             if (options.IncludePhysicalKeys) totalSteps++;
             if (options.IncludeLotteryShifts) totalSteps++;
             if (options.IncludeBarSales) totalSteps++;
+            if (options.IncludeZReports) totalSteps++;
+
             if (options.IncludeBoardMembers) totalSteps++;
             if (options.IncludeNpQueue) totalSteps++;
             if (options.IncludeLifeEligibility) totalSteps++;
@@ -120,6 +122,12 @@ namespace GFC.BlazorServer.Services
             {
                 Report("Bar Sales & Hours");
                 AddBarSalesSheet(package);
+            }
+
+            if (options.IncludeZReports)
+            {
+                Report("Z-Reports");
+                AddZReportsSheet(package, options.FilterYear, options.FilterMonths);
             }
 
             if (options.IncludeBoardMembers)
@@ -427,7 +435,129 @@ namespace GFC.BlazorServer.Services
             worksheet.Cells[worksheet.Dimension.Address].AutoFitColumns();
         }
 
-        private void AddBarSalesSheet(ExcelPackage package)
+        private void AddZReportsSheet(OfficeOpenXml.ExcelPackage package, int? filterYear, List<int>? filterMonths)
+    {
+        var sheet = package.Workbook.Worksheets.Add("Z-Reports");
+        var headers = new[] { "Z-Report ID", "Date", "Time", "Shift", "Terminal", "Bartender", "Hours Worked", "Gross Sales", "Cash Total", "Token Credits" };
+        for (int i = 0; i < headers.Length; i++)
+        {
+            sheet.Cells[1, i + 1].Value = headers[i];
+            sheet.Cells[1, i + 1].Style.Font.Bold = true;
+        }
+
+        var itemsSheet = package.Workbook.Worksheets.Add("Z-Report Items");
+        var itemHeaders = new[] { "Z-Report ID", "Date", "Shift", "Terminal", "Bartender", "Category", "Item Name", "Quantity", "Amount" };
+        for (int i = 0; i < itemHeaders.Length; i++)
+        {
+            itemsSheet.Cells[1, i + 1].Value = itemHeaders[i];
+            itemsSheet.Cells[1, i + 1].Style.Font.Bold = true;
+        }
+
+        using var db = _dbFactory.CreateDbContext();
+        var zQuery = db.PosZReports.AsNoTracking().AsQueryable();
+        if (filterYear.HasValue)
+        {
+            zQuery = zQuery.Where(z => z.Timestamp.Year == filterYear.Value);
+        }
+        if (filterMonths != null && filterMonths.Any())
+        {
+            zQuery = zQuery.Where(z => filterMonths.Contains(z.Timestamp.Month));
+        }
+        var reports = zQuery.OrderByDescending(z => z.Timestamp).ToList();
+        var posItemsLookup = new Dictionary<string, (string Category, decimal Price)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var itemsJson in db.PosSales.AsNoTracking().OrderByDescending(s => s.Timestamp).Select(s => s.ItemsJson).Take(2000).ToList())
+        {
+            if (string.IsNullOrWhiteSpace(itemsJson)) continue;
+            try
+            {
+                using var saleDoc = global::System.Text.Json.JsonDocument.Parse(itemsJson);
+                if (saleDoc.RootElement.ValueKind == global::System.Text.Json.JsonValueKind.Array)
+                {
+                    foreach (var el in saleDoc.RootElement.EnumerateArray())
+                    {
+                        string name = el.TryGetProperty("Name", out var n) ? (n.GetString() ?? "") : "";
+                        string cat = el.TryGetProperty("Category", out var c) ? (c.GetString() ?? "") : "";
+                        decimal price = el.TryGetProperty("Price", out var p) && p.TryGetDecimal(out var pv) ? pv : 0m;
+                        if (!string.IsNullOrWhiteSpace(name) && !posItemsLookup.ContainsKey(name))
+                        {
+                            posItemsLookup[name] = (cat, price);
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+        int row = 2;
+        int itemRow = 2;
+
+        foreach (var z in reports)
+        {
+            bool isNight = z.Timestamp.Hour >= 18 || z.Timestamp.Hour < 4;
+            string shiftType = isNight ? "Night" : "Day";
+            DateTime businessDate = z.Timestamp.Hour < 4 ? z.Timestamp.Date.AddDays(-1) : z.Timestamp.Date;
+
+            sheet.Cells[row, 1].Value = z.Id.ToString();
+            sheet.Cells[row, 2].Value = businessDate.ToString("yyyy-MM-dd");
+            sheet.Cells[row, 3].Value = z.Timestamp.ToString("h:mm tt");
+            sheet.Cells[row, 4].Value = shiftType;
+            sheet.Cells[row, 5].Value = z.TerminalName ?? "";
+            sheet.Cells[row, 6].Value = z.BartenderName ?? "";
+            sheet.Cells[row, 7].Value = z.HoursWorked ?? 0m;
+            sheet.Cells[row, 8].Value = z.TotalGrossSales;
+            sheet.Cells[row, 8].Style.Numberformat.Format = "$#,##0.00";
+            sheet.Cells[row, 9].Value = z.CashTotal;
+            sheet.Cells[row, 9].Style.Numberformat.Format = "$#,##0.00";
+            sheet.Cells[row, 10].Value = z.TokenCredits ?? 0m;
+            sheet.Cells[row, 10].Style.Numberformat.Format = "$#,##0.00";
+            row++;
+
+            if (!string.IsNullOrWhiteSpace(z.SalesSummaryJson))
+            {
+                try
+                {
+                    using var doc = global::System.Text.Json.JsonDocument.Parse(z.SalesSummaryJson);
+                    if (doc.RootElement.ValueKind == global::System.Text.Json.JsonValueKind.Object)
+                    {
+                        foreach (var prop in doc.RootElement.EnumerateObject())
+                        {
+                            if (prop.Value.ValueKind == global::System.Text.Json.JsonValueKind.Number && prop.Value.TryGetInt32(out int qty))
+                            {
+                                posItemsLookup.TryGetValue(prop.Name, out var matchedItem);
+                                string catName = matchedItem.Category ?? "";
+                                decimal unitPrice = matchedItem.Price;
+
+                                itemsSheet.Cells[itemRow, 1].Value = z.Id.ToString();
+                                itemsSheet.Cells[itemRow, 2].Value = businessDate.ToString("yyyy-MM-dd");
+                                itemsSheet.Cells[itemRow, 3].Value = shiftType;
+                                itemsSheet.Cells[itemRow, 4].Value = z.TerminalName ?? "";
+                                itemsSheet.Cells[itemRow, 5].Value = z.BartenderName ?? "";
+                                itemsSheet.Cells[itemRow, 6].Value = catName;
+                                itemsSheet.Cells[itemRow, 7].Value = prop.Name;
+                                itemsSheet.Cells[itemRow, 8].Value = qty;
+                                itemsSheet.Cells[itemRow, 9].Value = qty * unitPrice;
+                                itemsSheet.Cells[itemRow, 9].Style.Numberformat.Format = "$#,##0.00";
+                                itemRow++;
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        if (sheet.Dimension != null)
+        {
+            sheet.Cells[sheet.Dimension.Address].AutoFilter = true;
+            sheet.Cells[sheet.Dimension.Address].AutoFitColumns();
+        }
+        if (itemsSheet.Dimension != null)
+        {
+            itemsSheet.Cells[itemsSheet.Dimension.Address].AutoFilter = true;
+            itemsSheet.Cells[itemsSheet.Dimension.Address].AutoFitColumns();
+        }
+    }
+
+    private void AddBarSalesSheet(ExcelPackage package)
         {
             var worksheet = package.Workbook.Worksheets.Add("Bar Sales & Hours");
             using var db = _dbFactory.CreateDbContext();
