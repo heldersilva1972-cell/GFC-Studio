@@ -68,7 +68,7 @@ public class DuesInsightService : IDuesInsightService
         var waivedCount = allRecords.Count(d => d.IsWaived && d.Status != MemberStatus.Pending);
         var unpaidCount = allRecords.Count(d => !d.Satisfied && d.Status != MemberStatus.Pending);
         var pendingCount = allRecords.Count(d => d.Status == MemberStatus.Pending);
-        var amountCollected = allRecords.Where(d => d.PaidDate.HasValue && !d.IsWaived).Sum(d => d.Amount ?? 0m);
+        var amountCollected = _duesRepository.GetDuesForYear(year).Where(d => d.PaidDate.HasValue && d.Amount.HasValue && d.Amount.Value > 0).Sum(d => d.Amount!.Value);
 
         return new DuesSummaryDto(year, paidCount, unpaidCount, waivedCount, amountCollected, pendingCount);
     }

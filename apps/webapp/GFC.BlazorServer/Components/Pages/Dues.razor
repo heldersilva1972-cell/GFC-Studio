@@ -180,13 +180,13 @@
                         remainingText = "Expired";
                     } else {
                         badgeClass = "bg-secondary"; // Gray color
-                        remainingText = "Off";
+                        remainingText = $"Off (Starts Jan 1, {_selectedYear + 1})";
                     }
                     
                     <div class="badge @badgeClass text-white d-flex align-items-center gap-2 px-3 py-2 flex-grow-1 flex-lg-grow-0 justify-content-center" 
                          style="font-size: 0.85rem; cursor: pointer; font-weight: 600; border-radius: 50px; border: 1px solid rgba(255,255,255,0.2); height: 38px;" 
                          @onclick="EditGracePeriod"
-                         title="Click to edit grace period">
+                         title="Ended @_graceEndDate.Value.ToString("MMM dd, yyyy") — Click to edit grace period">
                         <i class="bi bi-calendar-check" style="font-size: 1rem;"></i>
                         <span class="text-truncate">Grace Period: <strong style="font-weight: 800;">@remainingText</strong></span>
                         <i class="bi bi-pencil-fill" style="font-size: 0.7rem; opacity: 0.9; margin-left: 2px;"></i>
@@ -194,6 +194,10 @@
                 }
 
                 <div class="d-flex align-items-center gap-2 flex-grow-1 flex-lg-grow-0 justify-content-end">
+                    <button class="btn btn-light border shadow-sm rounded-pill px-3 d-flex align-items-center gap-2 text-primary" type="button" @onclick="OpenAllPaymentsHistoryModal">
+                        <i class="bi bi-clock-history fs-5"></i>
+                        <span class="fw-bold">Payment History</span>
+                    </button>
                     <button class="btn btn-voter-list-print d-flex align-items-center gap-2" type="button" @onclick="PrintVoterList">
                         <i class="bi bi-printer-fill fs-5"></i>
                         <span class="fw-bold">Print Voter List</span>
@@ -305,7 +309,7 @@
                         <i class="bi bi-currency-dollar"></i>
                     </div>
                     <div>
-                        <div class="metric-label">Collected</div>
+                        <div class="metric-label">Collected (@_selectedYear Dues)</div>
                         <div class="metric-value">@_summary.AmountCollected.ToString("C0")</div>
                         @if (_priorYearSummary is not null)
                         {
@@ -328,7 +332,7 @@
                         <div style="position: absolute; top: -10px; right: -10px; width: 60px; height: 60px; background: rgba(255,255,255,0.1); border-radius: 50%;"></div>
                         
                         <div class="d-flex justify-content-between align-items-center mb-2">
-                            <span class="text-white-50 small text-uppercase fw-bold">Total Collected</span>
+                            <span class="text-white-50 small text-uppercase fw-bold">Total Collected (@_selectedYear Dues)</span>
                             <span class="badge bg-white text-primary rounded-pill">@_selectedYear</span>
                         </div>
                         <h2 class="display-6 fw-bold mb-1">@_summary.AmountCollected.ToString("C0")</h2>
@@ -599,7 +603,7 @@
                             }
                             else
                             {
-                                <div class="primary-actions">
+                                <div class="primary-actions flex-wrap">
                                     @if (isPending)
                                     {
                                         <button class="btn btn-outline-secondary" title="Update Member Info" @onclick="() => NavigateToMemberEdit(item.MemberId)">
@@ -614,8 +618,11 @@
                                     }
                                     else if (IsPaid(item))
                                     {
-                                        <button class="btn btn-outline-success" @onclick="() => OpenAdvancePaymentModal(item)">
-                                            <i class="bi bi-plus-circle"></i> Pre-pay Future Dues
+                                        <button class="btn btn-outline-success" @onclick="() => OpenAdvancePaymentModal(item)" title="Pre-pay Future Dues">
+                                            <i class="bi bi-plus-circle"></i> Pre-pay
+                                        </button>
+                                        <button class="btn btn-outline-danger" @onclick="() => OpenRefundModal(item)" title="Refund Payment">
+                                            <i class="bi bi-arrow-counterclockwise"></i> Refund
                                         </button>
                                     }
 
@@ -625,6 +632,9 @@
                                             <i class="bi bi-shield-check"></i> Waiver
                                         </button>
                                     }
+                                    <button class="btn btn-outline-secondary" @onclick="() => OpenMemberHistoryModal(item)" title="Payment History">
+                                        <i class="bi bi-clock-history"></i> History
+                                    </button>
                                 </div>
 
                                 @if (CanSetInactive(item))
@@ -975,37 +985,17 @@
                             <DataAnnotationsValidator />
                             
                             <div class="row g-4">
-                                <!-- Duration Selection -->
-                                <div class="col-12">
-                                    <label class="form-label small text-muted text-uppercase fw-bold ls-1">Waiver Duration</label>
-                                    <div class="d-flex gap-3 mt-1">
-                                        <div class="form-check custom-radio">
-                                            <input class="form-check-input" type="radio" name="waiverType" id="typeSingle" 
-                                                   checked="@(!_waiverForm.IsPermanent)" @onclick="() => _waiverForm.IsPermanent = false">
-                                            <label class="form-check-label" for="typeSingle">Temporary</label>
-                                        </div>
-                                        <div class="form-check custom-radio">
-                                            <input class="form-check-input" type="radio" name="waiverType" id="typePerm" 
-                                                   checked="@(_waiverForm.IsPermanent)" @onclick="() => _waiverForm.IsPermanent = true">
-                                            <label class="form-check-label" for="typePerm">Permanent</label>
-                                        </div>
+                                <div class="col-6">
+                                    <label class="form-label small text-muted text-uppercase fw-bold ls-1">Start Year</label>
+                                    <InputNumber class="form-control form-control-modern" @bind-Value="_waiverForm.StartYear" />
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label small text-muted text-uppercase fw-bold ls-1">End Year</label>
+                                    <InputNumber class="form-control form-control-modern" @bind-Value="_waiverForm.EndYear" />
+                                    <div class="form-text x-small mt-1 text-info">
+                                        <i class="bi bi-info-circle me-1"></i>Owes dues in <strong>@(_waiverForm.EndYear + 1)</strong>
                                     </div>
                                 </div>
-
-                                @if (!_waiverForm.IsPermanent)
-                                {
-                                    <div class="col-6">
-                                        <label class="form-label small text-muted text-uppercase fw-bold ls-1">Start Year</label>
-                                        <InputNumber class="form-control form-control-modern" @bind-Value="_waiverForm.StartYear" />
-                                    </div>
-                                    <div class="col-6">
-                                        <label class="form-label small text-muted text-uppercase fw-bold ls-1">End Year</label>
-                                        <InputNumber class="form-control form-control-modern" @bind-Value="_waiverForm.EndYear" />
-                                        <div class="form-text x-small mt-1 text-info">
-                                            <i class="bi bi-info-circle me-1"></i>Owes dues in <strong>@(_waiverForm.EndYear + 1)</strong>
-                                        </div>
-                                    </div>
-                                }
 
                                 <div class="col-12">
                                     <label class="form-label small text-muted text-uppercase fw-bold ls-1">Reason for Waiver</label>
@@ -2788,6 +2778,434 @@
             };
         }
     }
+
+    // ==================== MEMBER HISTORY POPUP MODAL ====================
+    private bool _showMemberHistoryModal = false;
+    private bool _isLoadingMemberHistory = false;
+    private DuesListItemDto? _memberHistoryTarget;
+    private List<DuesPayment> _memberHistoryPayments = new();
+
+    private async Task OpenMemberHistoryModal(DuesListItemDto item)
+    {
+        _memberHistoryTarget = item;
+        _showMemberHistoryModal = true;
+        _isLoadingMemberHistory = true;
+        StateHasChanged();
+
+        try
+        {
+            var list = await Task.Run(() => DuesRepository.GetDuesForMember(item.MemberId));
+            _memberHistoryPayments = list
+                .OrderByDescending(p => p.Year)
+                .ThenByDescending(p => p.PaidDate)
+                .ToList();
+        }
+        finally
+        {
+            _isLoadingMemberHistory = false;
+            StateHasChanged();
+        }
+    }
+
+    private void CloseMemberHistoryModal()
+    {
+        _showMemberHistoryModal = false;
+        _memberHistoryTarget = null;
+        _memberHistoryPayments.Clear();
+    }
+
+    // ==================== REFUND PAYMENT MODAL ====================
+    private bool _showRefundModal = false;
+    private bool _isSubmittingRefund = false;
+    private DuesListItemDto? _refundTarget;
+    private List<DuesPayment> _refundEligiblePayments = new();
+    private int _selectedRefundPaymentId = 0;
+    private DateTime _refundDate = DateTime.Today;
+    private string _refundReason = "";
+    private string? _refundError;
+
+    private async Task OpenRefundModal(DuesListItemDto item)
+    {
+        _refundTarget = item;
+        _refundDate = DateTime.Today;
+        _refundReason = "";
+        _refundError = null;
+        _selectedRefundPaymentId = 0;
+        _showRefundModal = true;
+
+        var memberPayments = await Task.Run(() => DuesRepository.GetDuesForMember(item.MemberId));
+        _refundEligiblePayments = memberPayments
+            .Where(p => p.Amount.HasValue && p.Amount.Value > 0 && p.PaidDate.HasValue)
+            .OrderByDescending(p => p.PaidDate!.Value)
+            .ToList();
+
+        if (_refundEligiblePayments.Count == 1)
+        {
+            _selectedRefundPaymentId = _refundEligiblePayments[0].DuesPaymentID;
+        }
+    }
+
+    private void CloseRefundModal()
+    {
+        _showRefundModal = false;
+        _refundTarget = null;
+        _refundEligiblePayments.Clear();
+    }
+
+    private async Task SubmitRefundAsync()
+    {
+        if (_refundTarget == null) return;
+        var orig = _refundEligiblePayments.FirstOrDefault(p => p.DuesPaymentID == _selectedRefundPaymentId);
+        if (orig == null)
+        {
+            _refundError = "Please select a payment to refund.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_refundReason))
+        {
+            _refundError = "Please enter a refund reason.";
+            return;
+        }
+
+        _isSubmittingRefund = true;
+        _refundError = null;
+
+        try
+        {
+            var currentUser = AuthStateProvider.GetCurrentUser();
+            var refundEntry = new DuesPayment
+            {
+                MemberID = _refundTarget.MemberId,
+                Year = orig.Year,
+                Amount = -orig.Amount!.Value,
+                PaidDate = _refundDate,
+                PaymentType = "Refund",
+                Notes = $"Refund for {orig.Year} dues: {_refundReason.Trim()}",
+                RecordedByUserId = currentUser?.UserId,
+                RecordedBy = currentUser?.Username ?? "System"
+            };
+
+            await Task.Run(() => DuesRepository.UpsertDues(refundEntry));
+
+            try
+            {
+                var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+                var operatorName = authState.User.Identity?.Name ?? currentUser?.Username ?? "Staff";
+                HistoryRepository.LogMemberChange(
+                    _refundTarget.MemberId,
+                    "Dues Refunded",
+                    $"{orig.Amount:C}",
+                    $"Refunded {orig.Amount:C} for {orig.Year} dues ({_refundReason.Trim()})",
+                    operatorName
+                );
+            }
+            catch { }
+
+            CloseRefundModal();
+            await LoadDataInternal(silent: true);
+        }
+        catch (Exception ex)
+        {
+            _refundError = $"Error processing refund: {ex.Message}";
+        }
+        finally
+        {
+            _isSubmittingRefund = false;
+        }
+    }
+
+    // ==================== ALL PAYMENTS HISTORY MODAL ====================
+    private bool _showAllPaymentsModal = false;
+    private bool _isLoadingAllPayments = false;
+    private List<AllPaymentHistoryRow> _allPaymentHistoryRows = new();
+
+    private async Task OpenAllPaymentsHistoryModal()
+    {
+        _showAllPaymentsModal = true;
+        _isLoadingAllPayments = true;
+        StateHasChanged();
+
+        try
+        {
+            var payments = await Task.Run(() =>
+                DuesRepository.GetDuesForYear(_selectedYear - 1)
+                    .Concat(DuesRepository.GetDuesForYear(_selectedYear))
+                    .Concat(DuesRepository.GetDuesForYear(_selectedYear + 1))
+                    .Where(p => p.Amount.HasValue && p.Amount.Value > 0 && p.PaidDate.HasValue && p.PaidDate.Value.Year == _selectedYear)
+                    .ToList());
+            var members = await Task.Run(() => MemberRepository.GetAllMembers());
+            var memberLookup = members.ToDictionary(m => m.MemberID);
+
+            _allPaymentHistoryRows = payments
+                .OrderByDescending(p => p.PaidDate!.Value)
+                .Select(p =>
+                {
+                    memberLookup.TryGetValue(p.MemberID, out var m);
+                    string statusNote = "";
+                    if (m != null && !string.IsNullOrWhiteSpace(m.Status))
+                    {
+                        var st = m.Status.Trim();
+                        if (st.Equals("LIFE", StringComparison.OrdinalIgnoreCase)) statusNote = "Life";
+                        else if (st.Equals("HONORARY LIFE", StringComparison.OrdinalIgnoreCase) || st.Equals("HonoraryLife", StringComparison.OrdinalIgnoreCase)) statusNote = "Honorary Life";
+                        else if (st.Equals("INACTIVE", StringComparison.OrdinalIgnoreCase)) statusNote = "Inactive";
+                        else if (st.Equals("DECEASED", StringComparison.OrdinalIgnoreCase)) statusNote = "Deceased";
+                    }
+                    return new AllPaymentHistoryRow
+                    {
+                        PaidDate = p.PaidDate!.Value,
+                        MemberName = m != null ? $"{m.LastName}, {m.FirstName}" : $"Member #{p.MemberID}",
+                        StatusNote = statusNote,
+                        Year = p.Year,
+                        Amount = p.Amount!.Value,
+                        PaymentType = string.IsNullOrWhiteSpace(p.PaymentType) ? "—" : p.PaymentType,
+                        ReceivedBy = string.IsNullOrWhiteSpace(p.RecordedBy) ? "System" : p.RecordedBy
+                    };
+                })
+                .ToList();
+        }
+        finally
+        {
+            _isLoadingAllPayments = false;
+            StateHasChanged();
+        }
+    }
+
+    private void CloseAllPaymentsHistoryModal()
+    {
+        _showAllPaymentsModal = false;
+    }
+
+    private class AllPaymentHistoryRow
+    {
+        public DateTime PaidDate { get; set; }
+        public string MemberName { get; set; } = "";
+        public string StatusNote { get; set; } = "";
+        public int Year { get; set; }
+        public decimal Amount { get; set; }
+        public string PaymentType { get; set; } = "";
+        public string ReceivedBy { get; set; } = "";
+    }
+}
+
+@if (_showMemberHistoryModal && _memberHistoryTarget != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">
+                        <i class="bi bi-clock-history me-2 text-primary"></i>
+                        Dues History — @_memberHistoryTarget.FullName
+                    </h5>
+                    <button type="button" class="btn-close" @onclick="CloseMemberHistoryModal"></button>
+                </div>
+                <div class="modal-body p-0">
+                    @if (_isLoadingMemberHistory)
+                    {
+                        <div class="text-center py-4">
+                            <div class="spinner-border text-primary" role="status"></div>
+                        </div>
+                    }
+                    else if (!_memberHistoryPayments.Any())
+                    {
+                        <div class="text-center py-4 text-muted">No dues history recorded for this member.</div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive" style="max-height: 55vh; overflow-y: auto;">
+                            <table class="table table-hover align-middle mb-0" style="font-size: 0.85rem;">
+                                <thead class="table-light sticky-top">
+                                    <tr>
+                                        <th class="ps-3">Year</th>
+                                        <th>Paid Date</th>
+                                        <th class="text-center">Method</th>
+                                        <th>Received By</th>
+                                        <th>Notes</th>
+                                        <th class="text-end pe-3">Amount</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var p in _memberHistoryPayments)
+                                    {
+                                        var isRefund = p.Amount.HasValue && p.Amount.Value < 0;
+                                        <tr>
+                                            <td class="ps-3 fw-bold">@p.Year</td>
+                                            <td class="text-muted">@(p.PaidDate?.ToString("MMM dd, yyyy") ?? "—")</td>
+                                            <td class="text-center"><span class="badge @(isRefund ? "bg-danger-subtle text-danger" : "bg-light text-dark border")">@(string.IsNullOrWhiteSpace(p.PaymentType) ? "—" : p.PaymentType)</span></td>
+                                            <td>@(string.IsNullOrWhiteSpace(p.RecordedBy) ? "System" : p.RecordedBy)</td>
+                                            <td class="text-muted small">@(string.IsNullOrWhiteSpace(p.Notes) ? "—" : p.Notes)</td>
+                                            <td class="text-end pe-3 fw-bold @(isRefund ? "text-danger" : "text-success")">@(p.Amount?.ToString("C") ?? "$0.00")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CloseMemberHistoryModal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_showRefundModal && _refundTarget != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold text-danger">
+                        <i class="bi bi-arrow-counterclockwise me-2"></i>Refund Dues Payment
+                    </h5>
+                    <button type="button" class="btn-close" @onclick="CloseRefundModal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <div class="small text-muted">Member</div>
+                        <div class="fw-bold fs-6">@_refundTarget.FullName</div>
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(_refundError))
+                    {
+                        <div class="alert alert-danger py-2 small">@_refundError</div>
+                    }
+
+                    @if (!_refundEligiblePayments.Any())
+                    {
+                        <div class="alert alert-warning py-2 small">No eligible payments found to refund for this member.</div>
+                    }
+                    else
+                    {
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-uppercase text-muted">Select Payment to Refund</label>
+                            <select class="form-select" @bind="_selectedRefundPaymentId">
+                                <option value="0">-- Select a payment --</option>
+                                @foreach (var p in _refundEligiblePayments)
+                                {
+                                    <option value="@p.DuesPaymentID">
+                                        @p.Year Dues — @p.Amount?.ToString("C") (@p.PaymentType) on @p.PaidDate?.ToString("MMM dd, yyyy")
+                                    </option>
+                                }
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-uppercase text-muted">Refund Date</label>
+                            <input type="date" class="form-control" @bind="_refundDate" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-uppercase text-muted">Refund Reason</label>
+                            <input type="text" class="form-control" placeholder="e.g., Converted to Life Member, Duplicate payment..." @bind="_refundReason" />
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CloseRefundModal" disabled="@_isSubmittingRefund">Cancel</button>
+                    @if (_refundEligiblePayments.Any())
+                    {
+                        <button type="button" class="btn btn-danger" @onclick="SubmitRefundAsync" disabled="@_isSubmittingRefund">
+                            @if (_isSubmittingRefund)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1"></span>
+                            }
+                            Confirm Refund
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_showAllPaymentsModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">
+                        <i class="bi bi-clock-history me-2 text-primary"></i>
+                        Payment History (@_selectedYear Dues)
+                    </h5>
+                    <button type="button" class="btn-close" @onclick="CloseAllPaymentsHistoryModal"></button>
+                </div>
+                <div class="modal-body p-0">
+                    @if (_isLoadingAllPayments)
+                    {
+                        <div class="text-center py-5">
+                            <div class="spinner-border text-primary" role="status"></div>
+                            <div class="text-muted small mt-2">Loading payment history...</div>
+                        </div>
+                    }
+                    else if (!_allPaymentHistoryRows.Any())
+                    {
+                        <div class="text-center py-5 text-muted">
+                            No payments recorded for @_selectedYear.
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="px-3 py-2 bg-light border-bottom text-muted small">
+                            <i class="bi bi-info-circle me-1 text-primary"></i>
+                            A badge in <strong>Status Change</strong> indicates the member's status changed (e.g., to Life or Inactive) after their payment was received.
+                        </div>
+                        <div class="table-responsive" style="max-height: 60vh; overflow-y: auto;">
+                            <table class="table table-hover align-middle mb-0" style="font-size: 0.85rem;">
+                                <thead class="table-light sticky-top" style="z-index: 2;">
+                                    <tr>
+                                        <th class="ps-3">Date Paid</th>
+                                        <th>Member</th>
+                                        <th class="text-center">Status Change</th>
+                                        <th class="text-center">Dues Year</th>
+                                        <th class="text-center">Method</th>
+                                        <th>Received By</th>
+                                        <th class="text-end pe-3">Amount</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var row in _allPaymentHistoryRows)
+                                    {
+                                            var yearBadgeClass = row.Year < _selectedYear
+                                                ? "bg-warning text-dark"
+                                                : row.Year > _selectedYear
+                                                    ? "bg-success text-white"
+                                                    : "bg-primary-subtle text-primary border border-primary-subtle";
+                                        <tr>
+                                            <td class="ps-3 text-muted">@row.PaidDate.ToString("MMM dd, yyyy")</td>
+                                            <td class="fw-bold">@row.MemberName</td>
+                                            <td class="text-center">
+                                                @if (!string.IsNullOrEmpty(row.StatusNote))
+                                                {
+                                                    <span class="badge bg-secondary-subtle text-secondary border" style="font-size: 0.7rem;">@row.StatusNote</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-muted">—</span>
+                                                }
+                                            </td>
+                                            <td class="text-center"><span class="badge @yearBadgeClass fw-bold">@row.Year</span></td>
+                                            <td class="text-center"><span class="badge bg-light text-dark border">@row.PaymentType</span></td>
+                                            <td>@row.ReceivedBy</td>
+                                            <td class="text-end pe-3 fw-bold text-success">@row.Amount.ToString("C")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer justify-content-between">
+                    <span class="text-muted small">
+                        @_allPaymentHistoryRows.Count payments · Total: <strong>@_allPaymentHistoryRows.Sum(r => r.Amount).ToString("C")</strong>
+                    </span>
+                    <button type="button" class="btn btn-secondary" @onclick="CloseAllPaymentsHistoryModal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
 }
 
 <style>

@@ -8133,9 +8133,17 @@
                     else if (ActiveTab == "SHIFTPROFIT")
                     {
                         var shiftRows = _cachedShiftProfitRows;
+                        var allCategories = shiftRows
+                            .SelectMany(s => s.Categories)
+                            .Select(c => c.CategoryName)
+                            .Distinct(StringComparer.OrdinalIgnoreCase)
+                            .OrderBy(c => c)
+                            .ToList();
+
                         var filteredShifts = shiftRows
                             .Where(s => _shiftProfitFilter == "ALL" || s.ShiftType == _shiftProfitFilter)
                             .Where(s => string.IsNullOrEmpty(_shiftProfitTerminalFilter) || s.TerminalName == _shiftProfitTerminalFilter)
+                            .Select(s => ApplyCategoryFilter(s))
                             .ToList();
 
                         var totalGross = filteredShifts.Sum(s => s.GrossSales);
@@ -8148,8 +8156,8 @@
                         var laborPct = totalNet > 0 ? (totalLabor / totalNet) * 100m : 0m;
                         var marginPct = totalNet > 0 ? (totalNetProfit / totalNet) * 100m : 0m;
 
-                        var dayShifts = shiftRows.Where(s => s.ShiftType == "DAY").ToList();
-                        var nightShifts = shiftRows.Where(s => s.ShiftType == "NIGHT").ToList();
+                        var dayShifts = filteredShifts.Where(s => s.ShiftType == "DAY").ToList();
+                        var nightShifts = filteredShifts.Where(s => s.ShiftType == "NIGHT").ToList();
                         var dayNet = dayShifts.Sum(s => s.NetSales);
                         var dayCogs = dayShifts.Sum(s => s.Cogs);
                         var dayLabor = dayShifts.Sum(s => s.LaborCost);
@@ -8248,6 +8256,22 @@
                                         </div>
                                     </div>
                                 </div>
+
+                                @if (allCategories.Any())
+                                {
+                                    <div class="d-flex flex-wrap align-items-center gap-1 mt-2 pt-2 border-top">
+                                        <span class="text-muted fw-bold me-1" style="font-size: 0.7rem; text-transform: uppercase;">Categories:</span>
+                                        @foreach (var cat in allCategories)
+                                        {
+                                            var isExcluded = _excludedShiftProfitCategories.Contains(cat);
+                                            <button class="btn btn-sm rounded-pill py-0 px-2 fw-bold @(isExcluded ? "btn-outline-secondary text-decoration-line-through opacity-50" : "btn-dark")"
+                                                    style="font-size: 0.7rem;"
+                                                    @onclick="() => ToggleShiftProfitCategory(cat)">
+                                                @cat
+                                            </button>
+                                        }
+                                    </div>
+                                }
                             </div>
 
                             <!-- Fixed Day vs Night Comparison + Scrollable Shift List -->
@@ -8392,7 +8416,7 @@
                                                                                             </tr>
                                                                                         </thead>
                                                                                         <tbody>
-                                                                                            @foreach (var cat in s.Categories)
+                                                                                            @foreach (var cat in s.Categories.Where(c => !_excludedShiftProfitCategories.Contains(c.CategoryName)))
                                                                                             {
                                                                                                 var catMargin = cat.Revenue > 0 ? ((cat.Revenue - cat.Cogs) / cat.Revenue) * 100m : 0m;
                                                                                                 <tr>
@@ -8466,7 +8490,7 @@
                                                                                     </tr>
                                                                                 </thead>
                                                                                 <tbody>
-                                                                                    @foreach (var cat in s.Categories)
+                                                                                    @foreach (var cat in s.Categories.Where(c => !_excludedShiftProfitCategories.Contains(c.CategoryName)))
                                                                                     {
                                                                                         var catMargin = cat.Revenue > 0 ? ((cat.Revenue - cat.Cogs) / cat.Revenue) * 100m : 0m;
                                                                                         <tr>
@@ -20455,6 +20479,44 @@
     private bool _groupShiftProfitByDay = true;
     private HashSet<string> _expandedShiftProfitIds = new();
     private HashSet<DateTime> _expandedShiftProfitDays = new();
+    private HashSet<string> _excludedShiftProfitCategories = new(StringComparer.OrdinalIgnoreCase);
+
+    private void ToggleShiftProfitCategory(string category)
+    {
+        if (!_excludedShiftProfitCategories.Add(category))
+        {
+            _excludedShiftProfitCategories.Remove(category);
+        }
+    }
+
+    private ShiftProfitRow ApplyCategoryFilter(ShiftProfitRow s)
+    {
+        if (!_excludedShiftProfitCategories.Any()) return s;
+
+        var includedCats = s.Categories.Where(c => !_excludedShiftProfitCategories.Contains(c.CategoryName)).ToList();
+        decimal includedRev = includedCats.Sum(c => c.Revenue);
+        decimal includedCogs = includedCats.Sum(c => c.Cogs);
+
+        return new ShiftProfitRow
+        {
+            ShiftKey = s.ShiftKey,
+            ShiftDate = s.ShiftDate,
+            ShiftType = s.ShiftType,
+            TerminalName = s.TerminalName,
+            BartenderName = s.BartenderName,
+            HoursDisplay = s.HoursDisplay,
+            TransactionCount = s.TransactionCount,
+            GrossSales = includedRev,
+            Discounts = 0m,
+            NetSales = includedRev,
+            Cogs = includedCogs,
+            LaborCost = s.LaborCost,
+            CashTotal = s.CashTotal,
+            CardTotal = s.CardTotal,
+            OtherTotal = s.OtherTotal,
+            Categories = includedCats
+        };
+    }
     private Dictionary<string, decimal> _bartenderHourlyRates = new(StringComparer.OrdinalIgnoreCase);
     private List<ShiftProfitRow> _cachedShiftProfitRows = new();
 
@@ -20531,13 +20593,21 @@
         _cachedShiftProfitRows = GetShiftProfitRows();
     }
 
-    private decimal EstimateItemUnitCost(string itemName, string category, Dictionary<string, LiquorItem> liquorLookup)
+    private decimal EstimateItemUnitCost(ProductItem item, string category, Dictionary<string, LiquorItem> liquorLookup)
     {
-        if (string.IsNullOrWhiteSpace(itemName)) return 0m;
+        if (item == null || string.IsNullOrWhiteSpace(item.Name)) return 0m;
 
-        if (!liquorLookup.TryGetValue(itemName, out var matched))
+        if (!liquorLookup.TryGetValue(item.Name, out var matched))
         {
-            return 0m;
+            var tok = MatchTokenForSaleItem(item);
+            if (tok != null && !string.IsNullOrWhiteSpace(tok.Name))
+            {
+                liquorLookup.TryGetValue(tok.Name, out matched);
+            }
+            if (matched == null)
+            {
+                return 0m;
+            }
         }
 
         if (matched.IsUnitBased || matched.IsBeer || string.Equals(matched.Category, "BEER", StringComparison.OrdinalIgnoreCase))
@@ -20634,12 +20704,13 @@
                 {
                     string catName = string.IsNullOrWhiteSpace(item.Category) ? "Uncategorized" : item.Category.Trim();
                     if (catName.Contains("PAYOUT", StringComparison.OrdinalIgnoreCase) ||
-                        (item.Name != null && item.Name.Contains("PAYOUT", StringComparison.OrdinalIgnoreCase)) ||
+                        catName.Contains("DEPOSIT", StringComparison.OrdinalIgnoreCase) ||
+                        (item.Name != null && (item.Name.Contains("PAYOUT", StringComparison.OrdinalIgnoreCase) || item.Name.Contains("DEPOSIT", StringComparison.OrdinalIgnoreCase))) ||
                         item.Price < 0)
                     {
                         continue;
                     }
-                    decimal unitCost = EstimateItemUnitCost(item.Name, catName, liquorLookup);
+                    decimal unitCost = EstimateItemUnitCost(item, catName, liquorLookup);
                     decimal lineCogs = unitCost * item.Quantity;
                     decimal lineRev = item.Price * item.Quantity;
                     totalCogs += lineCogs;
