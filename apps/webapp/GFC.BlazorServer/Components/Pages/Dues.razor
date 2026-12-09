@@ -2372,6 +2372,10 @@
                  if (member != null) {
                      var currentUser = AuthStateProvider.GetCurrentUser();
                      member.InactiveDate = DateTime.Today;
+                     var unpaidNote = $"[{DateTime.Now:yyyy-MM-dd h:mm tt}] Deactivated by {currentUser?.Username ?? "System"} via Dues & Payments (unpaid dues).";
+                     member.Notes = string.IsNullOrWhiteSpace(member.Notes) ? unpaidNote : $"{member.Notes.TrimEnd()}\n{unpaidNote}";
+                     MemberRepository.UpdateMember(member);
+
                      await MemberService.UpdateMemberStatusAsync(member, "INACTIVE", currentUser?.Username ?? "System", false, currentUser?.UserId);
                      
                      // Log note
@@ -2886,6 +2890,14 @@
             };
 
             await Task.Run(() => DuesRepository.UpsertDues(refundEntry));
+
+            var refundMember = await Task.Run(() => MemberRepository.GetMemberById(_refundTarget.MemberId));
+            if (refundMember != null)
+            {
+                var rNote = $"[{DateTime.Now:yyyy-MM-dd h:mm tt}] Dues refunded ({orig.Amount:C} for {orig.Year}) by {currentUser?.Username ?? "System"}: {_refundReason.Trim()}";
+                refundMember.Notes = string.IsNullOrWhiteSpace(refundMember.Notes) ? rNote : $"{refundMember.Notes.TrimEnd()}\n{rNote}";
+                MemberRepository.UpdateMember(refundMember);
+            }
 
             try
             {

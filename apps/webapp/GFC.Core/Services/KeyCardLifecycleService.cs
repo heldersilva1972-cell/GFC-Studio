@@ -92,6 +92,20 @@ public class KeyCardLifecycleService
     /// <summary>
     /// Deactivate a card with a specific reason
     /// </summary>
+    private void AppendMemberNote(int memberId, string noteLine)
+    {
+        try
+        {
+            var m = _memberRepository.GetMemberById(memberId);
+            if (m != null)
+            {
+                m.Notes = string.IsNullOrWhiteSpace(m.Notes) ? noteLine : $"{m.Notes.TrimEnd()}\n{noteLine}";
+                _memberRepository.UpdateMember(m);
+            }
+        }
+        catch { }
+    }
+
     public async Task DeactivateCardAsync(int keyCardId, string reason, string notes, string? performedBy = null, CancellationToken ct = default)
     {
         try
@@ -107,6 +121,7 @@ public class KeyCardLifecycleService
             card.IsActive = false;
             card.IsControllerSynced = false;
             _keyCardRepository.Update(card);
+            AppendMemberNote(card.MemberId, $"[{DateTime.Now:yyyy-MM-dd h:mm tt}] Key Card #{card.CardNumber} updated by System");
 
             // Queue sync to controller
             await SyncCardToControllerAsync(keyCardId, false, ct);
@@ -165,6 +180,7 @@ public class KeyCardLifecycleService
             card.IsActive = true;
             card.IsControllerSynced = false;
             _keyCardRepository.Update(card);
+            AppendMemberNote(card.MemberId, $"[{DateTime.Now:yyyy-MM-dd h:mm tt}] Key Card #{card.CardNumber} updated by System");
 
             // Queue sync to controller
             await SyncCardToControllerAsync(keyCardId, true, ct);
@@ -217,6 +233,7 @@ public class KeyCardLifecycleService
             {
                 card.IsControllerSynced = false;
                 _keyCardRepository.Update(card);
+            AppendMemberNote(card.MemberId, $"[{DateTime.Now:yyyy-MM-dd h:mm tt}] Key Card #{card.CardNumber} updated by System");
             }
 
             // Dispatch immediate sync (internally handles queuing)
