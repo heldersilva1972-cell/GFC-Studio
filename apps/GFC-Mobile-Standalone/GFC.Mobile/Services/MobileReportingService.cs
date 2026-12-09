@@ -200,14 +200,36 @@ public class MobileReportingService : IMobileReportingService
 
     public async Task<decimal> GetCumulativeBagDebtAsync(DateTime date)
     {
+        const string cacheKey = "gfc_last_bag_debt";
         try
         {
-            if (!await _connectivity.GateAsync("GetBagDebt")) return 0;
-            var url = $"/api/mobile-reporting/bag-debt?date={date:yyyy-MM-dd}";
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-            return await _http.GetFromJsonAsync<decimal>(url, cts.Token);
+            if (await _connectivity.GateAsync("GetBagDebt"))
+            {
+                var url = $"/api/mobile-reporting/bag-debt?date={date:yyyy-MM-dd}";
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                var debt = await _http.GetFromJsonAsync<decimal>(url, cts.Token);
+                try
+                {
+                    await _js.InvokeVoidAsync("localStorage.setItem", cacheKey, debt.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                }
+                catch { }
+                return debt;
+            }
         }
-        catch { return 0; }
+        catch { }
+
+        // Offline / fallback: return last known cached bag debt instead of 0
+        try
+        {
+            var cached = await _js.InvokeAsync<string?>("localStorage.getItem", cacheKey);
+            if (!string.IsNullOrEmpty(cached) && decimal.TryParse(cached, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var cachedDebt))
+            {
+                return cachedDebt;
+            }
+        }
+        catch { }
+
+        return 0;
     }
 
     public async Task<DailyShiftSummary> GetDailySummaryAsync(DateTime date)
