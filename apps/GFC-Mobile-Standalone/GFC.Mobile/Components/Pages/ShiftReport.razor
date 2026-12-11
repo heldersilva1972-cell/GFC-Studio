@@ -2901,11 +2901,15 @@
     // NIGHT SHIFT RECONCILIATION MATH
     private decimal LottoTotalDrop => Math.Max(0, (LottoCashCounted ?? 0) - _currentRate.TargetDrawerAmount);
     private decimal TotalBagIOU => _totalBagDebt + (ShiftType == "Night" ? (LottoBackupBag ?? 0) : 0);
-    private decimal LottoBagRefill => (ShiftType == "Day") ? 0 : Math.Max(0, Math.Min(LottoTotalDrop, TotalBagIOU));
+    private decimal? _savedBagRefill;
+    private decimal? _savedEnvelopeAmount;
+    private bool UseSavedDistribution => string.Equals(_originalStatus, "Submitted", StringComparison.OrdinalIgnoreCase) && !HasUnsavedChanges && _savedBagRefill.HasValue && _savedEnvelopeAmount.HasValue;
+    private decimal LottoBagRefill => (ShiftType == "Day") ? 0 : (UseSavedDistribution ? _savedBagRefill!.Value : Math.Max(0, Math.Min(LottoTotalDrop, TotalBagIOU)));
 
     private decimal LottoEnvelopeAmount {
         get {
             if (ShiftType == "Day") return 0; 
+            if (UseSavedDistribution) return _savedEnvelopeAmount!.Value;
             return LottoTotalDrop - LottoBagRefill;
         }
     }
@@ -3206,10 +3210,7 @@
         // Silent background sync - no blocking
         _ = InvokeAsync(async () => {
             try {
-                if (type == "Night")
-                {
-                    _totalBagDebt = await ReportingService.GetCumulativeBagDebtAsync(ReportDate);
-                }
+                _totalBagDebt = await ReportingService.GetCumulativeBagDebtAsync(ReportDate);
                 await CheckExisting();
                 StateHasChanged();
             } catch { }
@@ -3304,6 +3305,8 @@
             LottoBackupBag = data.LottoBackupBag;
             LottoCashCounted = data.LottoCashCounted;
             LottoOpeningCash = data.LottoOpeningCash;
+            _savedBagRefill = data.BagRefillAmount;
+            _savedEnvelopeAmount = data.EnvelopeAmount;
             Notes = data.Notes;
         }
         else
@@ -3465,6 +3468,7 @@
         BarSales = null; TotalHours = null; 
         LottoSales = null; LottoCashes = null; LottoInstantTickets = null; LottoNetDue = null; 
         LottoBackupBag = 0; LottoCashCounted = null; LottoOpeningCash = null;
+        _savedBagRefill = null; _savedEnvelopeAmount = null;
         Notes = null; ExistingEntryFound = false; IsLocked = false;
         _userEditedFields.Clear();
         _hasLocalChanges = false;
