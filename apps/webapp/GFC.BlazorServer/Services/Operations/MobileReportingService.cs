@@ -73,6 +73,8 @@ public class MobileReportingService : IMobileReportingService
             data.LottoNetDue = lottoEntry.NetDue;
             data.LottoBackupBag = lottoEntry.BackupBagAmount;
             data.LottoCashCounted = lottoEntry.EndingCash;
+            data.BagRefillAmount = lottoEntry.BagRefillAmount;
+            data.EnvelopeAmount = lottoEntry.EnvelopeAmount;
             data.Status = lottoEntry.Status;
         }
         else
