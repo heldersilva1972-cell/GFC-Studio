@@ -10,7 +10,7 @@ public interface IMobileReportingService
     Task<bool> IsShiftSubmittedAsync(DateTime date, string shiftType, bool isRental);
     Task<bool> SaveShiftReportAsync(MobileShiftData data, string username);
     Task<decimal> GetCarryoverCashAsync(DateTime date, string shiftType);
-    Task<decimal> GetCumulativeBagDebtAsync(DateTime date);
+    Task<decimal> GetCumulativeBagDebtAsync(DateTime date, string? shiftType = null);
     Task<bool> SubmitFinalReportAsync(MobileShiftData data, string username);
     Task<DailyShiftSummary> GetDailySummaryAsync(DateTime date);
     Task<string> GetServerVersionAsync();

@@ -367,6 +367,9 @@ namespace GFC.BlazorServer.Components.Pages
             var startDate = _filterStartDate.Date;
             var endDate = _filterEndDate.Date;
             var shifts = await Task.Run(() => LotteryService.GetShiftsByDateRange(startDate, endDate));
+
+            // [BAG LEDGER] Build the running Backup Bag balance from ALL shifts (before employee/reconciled filters)
+            await BuildBagLedger(shifts, startDate);
             
             if (!string.IsNullOrEmpty(_filterEmployee))
             {
@@ -2337,11 +2340,117 @@ namespace GFC.BlazorServer.Components.Pages
             await Task.CompletedTask;
         }
 
+        // ===== BACKUP BAG LEDGER (running balance owed to the bag) =====
+        private decimal _bagOpeningBalance = 0m;
+        private decimal _bagOverallBalance = 0m;
+        private decimal _backupBagTarget = 0m;
+        private decimal _savedBackupBagTarget = 0m;
+        private bool _showBagTargetHistory = false;
+        private List<(DateTime TimestampUtc, string Details)> _bagTargetHistory = new();
+        private decimal BagAvailableAmount => Math.Max(0m, _backupBagTarget - _bagOverallBalance);
+
+        private sealed class BagTargetHistoryRow
+        {
+            public DateTime TimestampUtc { get; set; }
+            public string? Details { get; set; }
+        }
+
+        private async Task SaveBackupBagTarget()
+        {
+            if (_backupBagTarget == _savedBackupBagTarget) return;
+
+            var confirmed = await JS.InvokeAsync<bool>("confirm", $"Change Backup Bag Target from {_savedBackupBagTarget:C0} to {_backupBagTarget:C0}?");
+            if (!confirmed)
+            {
+                _backupBagTarget = _savedBackupBagTarget;
+                return;
+            }
+
+            try
+            {
+                using var db = await DbFactory.CreateDbContextAsync();
+                var settings = await db.SystemSettings.FirstOrDefaultAsync();
+                if (settings != null)
+                {
+                    var currentUser = AuthStateProvider.GetCurrentUser();
+                    var username = currentUser?.Username ?? "Unknown";
+                    var details = $"Changed from {_savedBackupBagTarget:C0} to {_backupBagTarget:C0} by {username}";
+
+                    settings.BackupBagTargetAmount = _backupBagTarget;
+                    await db.SaveChangesAsync();
+                    var userId = currentUser?.UserId;
+                    var now = DateTime.UtcNow;
+                    await db.Database.ExecuteSqlInterpolatedAsync(
+                        $"INSERT INTO AuditLogs (TimestampUtc, PerformedByUserId, Action, Details, PageUrl, DurationSeconds) VALUES ({now}, {userId}, {"BackupBagTargetChanged"}, {details}, {"/lottery"}, {0})");
+
+                    _savedBackupBagTarget = _backupBagTarget;
+                    _bagTargetHistory.Insert(0, (now, details));
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "Failed to save Backup Bag target");
+                _error = $"Failed to save Backup Bag target: {ex.Message}";
+            }
+        }
+        private readonly Dictionary<int, decimal> _bagBalanceAfter = new();
+        private readonly Dictionary<int, decimal> _bagMissedReturn = new();
+
+        private static int BagShiftOrder(string? shiftType) =>
+            string.Equals(shiftType, "Day", StringComparison.OrdinalIgnoreCase) ? 0 :
+            string.Equals(shiftType, "Night", StringComparison.OrdinalIgnoreCase) ? 1 : 2;
+
+        private async Task BuildBagLedger(IEnumerable<LotteryShiftDto> periodShifts, DateTime startDate)
+        {
+            _bagBalanceAfter.Clear();
+            _bagMissedReturn.Clear();
+            _bagOpeningBalance = 0m;
+
+            try
+            {
+                using var db = await DbFactory.CreateDbContextAsync();
+                _bagOpeningBalance = await db.LotteryShifts.AsNoTracking()
+                    .Where(s => s.ShiftDate < startDate && s.Status != "Draft")
+                    .SumAsync(s => (decimal?)(s.BackupBagAmount - s.BagRefillAmount)) ?? 0m;
+                _bagOverallBalance = await db.LotteryShifts.AsNoTracking()
+                    .Where(s => s.Status != "Draft")
+                    .SumAsync(s => (decimal?)(s.BackupBagAmount - s.BagRefillAmount)) ?? 0m;
+                _backupBagTarget = await db.SystemSettings.AsNoTracking()
+                    .Select(s => (decimal?)s.BackupBagTargetAmount)
+                    .FirstOrDefaultAsync() ?? 0m;
+                _savedBackupBagTarget = _backupBagTarget;
+                _bagTargetHistory = (await db.Database.SqlQueryRaw<BagTargetHistoryRow>(
+                    "SELECT TOP 20 TimestampUtc, Details FROM AuditLogs WHERE Action = 'BackupBagTargetChanged' ORDER BY TimestampUtc DESC")
+                    .ToListAsync())
+                    .Select(a => (a.TimestampUtc, a.Details ?? string.Empty))
+                    .ToList();
+            }
+            catch { _bagOpeningBalance = 0m; }
+
+            var balance = _bagOpeningBalance;
+            foreach (var s in periodShifts
+                .Where(s => s.Status != "Draft")
+                .OrderBy(s => s.ShiftDate.Date)
+                .ThenBy(s => BagShiftOrder(s.ShiftType)))
+            {
+                var owedBefore = balance + s.BackupBagAmount;
+                balance = owedBefore - s.BagRefillAmount;
+                _bagBalanceAfter[s.ShiftId] = balance;
+
+                // Night shift put money in the envelope while the bag was still owed money
+                if (string.Equals(s.ShiftType, "Night", StringComparison.OrdinalIgnoreCase) &&
+                    owedBefore > 0 && s.BagRefillAmount < owedBefore && s.EnvelopeAmount > 0)
+                {
+                    _bagMissedReturn[s.ShiftId] = Math.Min(owedBefore - s.BagRefillAmount, s.EnvelopeAmount);
+                }
+            }
+        }
+
         private IEnumerable<LotteryShiftDto> FilteredBackupBagShifts
         {
             get
             {
-                var query = _shifts.Where(s => s.BackupBagAmount > 0 || s.BagRefillAmount > 0);
+                var query = _shifts.Where(s => s.BackupBagAmount > 0 || s.BagRefillAmount > 0 || _bagMissedReturn.ContainsKey(s.ShiftId));
 
                 if (_backupBagTypeFilter == "out")
                 {
@@ -2352,7 +2461,8 @@ namespace GFC.BlazorServer.Components.Pages
                     query = query.Where(s => s.BagRefillAmount > 0);
                 }
 
-                return query.OrderByDescending(s => s.ShiftDate.Date).ThenBy(s => s.ShiftType == "Day" ? 0 : 1);
+                // Newest on top (Night above Day for the same date)
+                return query.OrderByDescending(s => s.ShiftDate.Date).ThenByDescending(s => BagShiftOrder(s.ShiftType));
             }
         }
     }

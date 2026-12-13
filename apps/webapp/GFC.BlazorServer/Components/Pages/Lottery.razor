@@ -1479,6 +1479,10 @@ else if (_viewMode != "imported" && _viewMode != "commissions" && _viewMode != "
 @if (ShowContent && _viewMode == "backup-bag")
 {
     var bagShifts = FilteredBackupBagShifts.ToList();
+    var takenOutShifts = bagShifts.Where(s => s.Status != "Draft" && s.BackupBagAmount > 0).ToList();
+    var refilledCount = bagShifts.Count(s => s.Status != "Draft" && s.BagRefillAmount > 0);
+    decimal avgTakenOut = takenOutShifts.Any() ? takenOutShifts.Average(s => s.BackupBagAmount) : 0m;
+    decimal maxTakenOut = takenOutShifts.Any() ? takenOutShifts.Max(s => s.BackupBagAmount) : 0m;
     decimal totalOut = bagShifts.Where(s => s.Status != "Draft").Sum(s => s.BackupBagAmount);
     decimal totalRefill = bagShifts.Where(s => s.Status != "Draft").Sum(s => s.BagRefillAmount);
     decimal netBagImpact = totalRefill - totalOut; // positive means replenished more than taken out, negative means net out
@@ -1488,21 +1492,21 @@ else if (_viewMode != "imported" && _viewMode != "commissions" && _viewMode != "
         <div class="col-md-3">
             <div class="gfc-widget kpi-card-compact border-start border-primary border-4 shadow-sm bg-white">
                 <div class="d-flex justify-content-between align-items-center mb-1">
-                    <span class="text-uppercase fw-bold text-muted x-small">Money Taken From Bag</span>
+                    <span class="text-uppercase fw-bold text-muted x-small">Bag Withdrawals</span>
                     <i class="bi bi-box-arrow-right text-primary"></i>
                 </div>
-                <div class="h4 mb-0 fw-black text-primary">@totalOut.ToString("C0")</div>
-                <div class="extra-small text-muted mt-1">Cash borrowed into drawer</div>
+                <div class="h4 mb-0 fw-black text-primary">@takenOutShifts.Count</div>
+                <div class="extra-small text-muted mt-1">Paid back across @refilledCount shift@(refilledCount == 1 ? "" : "s")</div>
             </div>
         </div>
         <div class="col-md-3">
-            <div class="gfc-widget kpi-card-compact border-start border-success border-4 shadow-sm bg-white">
+            <div class="gfc-widget kpi-card-compact border-start border-info border-4 shadow-sm bg-white">
                 <div class="d-flex justify-content-between align-items-center mb-1">
-                    <span class="text-uppercase fw-bold text-muted x-small">Money Refilled To Bag</span>
-                    <i class="bi bi-box-arrow-in-left text-success"></i>
+                    <span class="text-uppercase fw-bold text-muted x-small">Avg Taken Out</span>
+                    <i class="bi bi-graph-up text-info"></i>
                 </div>
-                <div class="h4 mb-0 fw-black text-success">@totalRefill.ToString("C0")</div>
-                <div class="extra-small text-muted mt-1">Cash returned to backup bag</div>
+                <div class="h4 mb-0 fw-black text-dark">@avgTakenOut.ToString("C0")</div>
+                <div class="extra-small text-muted mt-1">@(maxTakenOut > 0 ? $"Largest: {maxTakenOut:C0}" : "No withdrawals in range")</div>
             </div>
         </div>
         <div class="col-md-3">
@@ -1518,13 +1522,17 @@ else if (_viewMode != "imported" && _viewMode != "commissions" && _viewMode != "
             </div>
         </div>
         <div class="col-md-3">
-            <div class="gfc-widget kpi-card-compact border-start border-info border-4 shadow-sm bg-white">
+            <div class="gfc-widget kpi-card-compact border-start @(_bagOverallBalance > 0 ? "border-danger" : _bagOverallBalance < 0 ? "border-warning" : "border-success") border-4 shadow-sm bg-white">
                 <div class="d-flex justify-content-between align-items-center mb-1">
-                    <span class="text-uppercase fw-bold text-muted x-small">Bag Transactions</span>
-                    <i class="bi bi-list-check text-info"></i>
+                    <span class="text-uppercase fw-bold text-muted x-small">Current Bag Balance</span>
+                    <i class="bi bi-safe2 @(_bagOverallBalance > 0 ? "text-danger" : _bagOverallBalance < 0 ? "text-warning" : "text-success")"></i>
                 </div>
-                <div class="h4 mb-0 fw-black text-dark">@bagShifts.Count</div>
-                <div class="extra-small text-muted mt-1">Recorded shift occurrences</div>
+                <div class="h4 mb-0 fw-black @(_bagOverallBalance > 0 ? "text-danger" : _bagOverallBalance < 0 ? "text-warning" : "text-success")">
+                    @(_backupBagTarget > 0 ? $"{BagAvailableAmount:C0} available" : (_bagOverallBalance > 0 ? $"{_bagOverallBalance:C0} owed" : "Full ($0)"))
+                </div>
+                <div class="extra-small text-muted mt-1">
+                    @(_backupBagTarget > 0 ? $"Target: {_backupBagTarget:C0} • Owed: {_bagOverallBalance:C0}" : "Set bag target below to see available")
+                </div>
             </div>
         </div>
     </div>
@@ -1545,10 +1553,48 @@ else if (_viewMode != "imported" && _viewMode != "commissions" && _viewMode != "
                 </button>
             </div>
         </div>
-        <div class="text-muted extra-small">
-            Showing records from <span class="fw-bold">@_filterStartDate.ToString("MMM d, yyyy")</span> to <span class="fw-bold">@_filterEndDate.ToString("MMM d, yyyy")</span>
+        <div class="d-flex align-items-center gap-3">
+            <div class="d-flex align-items-center gap-1">
+                <span class="fw-bold text-muted extra-small text-nowrap">Bag Target ($):</span>
+                <input type="number" class="form-control form-control-sm" style="width: 90px;" @bind="_backupBagTarget" min="0" step="50" />
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="SaveBackupBagTarget">Save</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showBagTargetHistory = !_showBagTargetHistory" title="View Bag Target Change History">
+                    <i class="bi bi-clock-history"></i>
+                </button>
+            </div>
+            <div class="text-muted extra-small">
+                Showing records from <span class="fw-bold">@_filterStartDate.ToString("MMM d, yyyy")</span> to <span class="fw-bold">@_filterEndDate.ToString("MMM d, yyyy")</span>
+            </div>
         </div>
     </div>
+
+    @if (_showBagTargetHistory)
+    {
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-header bg-light py-2 d-flex justify-content-between align-items-center">
+                <span class="fw-bold small"><i class="bi bi-clock-history me-1"></i> Bag Target Change History</span>
+                <button type="button" class="btn-close btn-sm" @onclick="() => _showBagTargetHistory = false"></button>
+            </div>
+            <div class="card-body py-2">
+                @if (!_bagTargetHistory.Any())
+                {
+                    <div class="text-muted extra-small">No target changes recorded yet.</div>
+                }
+                else
+                {
+                    <ul class="list-unstyled mb-0 extra-small">
+                        @foreach (var entry in _bagTargetHistory)
+                        {
+                            <li class="py-1 border-bottom border-light">
+                                <span class="text-muted fw-bold me-2">@entry.TimestampUtc.ToLocalTime().ToString("MMM d, yyyy h:mm tt")</span>
+                                <span>@entry.Details</span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        </div>
+    }
 
     @* Transactions Table *@
     <div class="data-card table-wrapper shadow-sm border-0 mb-4">
@@ -1562,6 +1608,7 @@ else if (_viewMode != "imported" && _viewMode != "commissions" && _viewMode != "
                         <th class="text-end text-primary">Taken Out (From Bag)</th>
                         <th class="text-end text-success">Refilled (Back to Bag)</th>
                         <th class="text-end">Net Shift Impact</th>
+                        <th class="text-end" title="Running amount still owed to the Backup Bag after this shift">Bag Balance</th>
                         <th class="text-end">Drawer Starting</th>
                         <th class="text-end">Drawer Ending</th>
                         <th>Envelope Drop</th>
@@ -1574,7 +1621,7 @@ else if (_viewMode != "imported" && _viewMode != "commissions" && _viewMode != "
                     @if (!bagShifts.Any())
                     {
                         <tr>
-                            <td colspan="12" class="text-center py-5 text-muted">
+                            <td colspan="13" class="text-center py-5 text-muted">
                                 <i class="bi bi-wallet2 fs-2 d-block mb-2 text-secondary opacity-50"></i>
                                 <span class="fw-bold">No Backup Bag transactions recorded for this period.</span>
                                 <div class="extra-small text-muted mt-1">Try selecting a different date range or period filter above.</div>
@@ -1617,13 +1664,41 @@ else if (_viewMode != "imported" && _viewMode != "commissions" && _viewMode != "
                                             -@shift.BagRefillAmount.ToString("C0")
                                         </span>
                                     }
-                                    else
+                                    else if (!_bagMissedReturn.ContainsKey(shift.ShiftId))
                                     {
                                         <span class="text-muted opacity-50">—</span>
+                                    }
+                                    @if (_bagMissedReturn.TryGetValue(shift.ShiftId, out var missedAmt))
+                                    {
+                                        <span class="badge bg-danger bg-opacity-10 text-danger border border-danger-subtle fw-bold px-2 py-1 ms-1" style="font-size: 0.7rem;"
+                                              title="@($"Bag was owed money but cash went to the envelope. Should have returned {missedAmt:C2}")">
+                                            <i class="bi bi-exclamation-triangle-fill me-1"></i>Not returned @missedAmt.ToString("C0")
+                                        </span>
                                     }
                                 </td>
                                 <td class="text-end fw-black @(netRowImpact < 0 ? "text-primary" : netRowImpact > 0 ? "text-success" : "text-muted")">
                                     @(netRowImpact > 0 ? "+" : "")@netRowImpact.ToString("C0")
+                                </td>
+                                <td class="text-end">
+                                    @if (_bagBalanceAfter.TryGetValue(shift.ShiftId, out var bagBal))
+                                    {
+                                        if (bagBal > 0)
+                                        {
+                                            <span class="badge bg-danger bg-opacity-10 text-danger border border-danger-subtle fw-black px-2 py-1" style="font-size: 0.75rem;">@bagBal.ToString("C0") owed</span>
+                                        }
+                                        else if (bagBal < 0)
+                                        {
+                                            <span class="badge bg-warning bg-opacity-25 text-dark border border-warning fw-black px-2 py-1" style="font-size: 0.75rem;" title="More was returned than was taken out">@Math.Abs(bagBal).ToString("C0") over</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle fw-black px-2 py-1" style="font-size: 0.75rem;"><i class="bi bi-check-circle-fill me-1"></i>Full</span>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted opacity-50 small" title="Draft shifts are not counted in the bag balance">—</span>
+                                    }
                                 </td>
                                 <td class="text-end small text-muted">
                                     @shift.StartingCash.ToString("C0")
@@ -1663,6 +1738,27 @@ else if (_viewMode != "imported" && _viewMode != "commissions" && _viewMode != "
                                 </td>
                             </tr>
                         }
+                        @* Starting balance (oldest point in the list) *@
+                        <tr class="table-light">
+                            <td class="ps-4 fw-bold text-muted" colspan="6">
+                                <i class="bi bi-flag-fill me-1"></i> Starting balance before @_filterStartDate.ToString("MMM d, yyyy")
+                            </td>
+                            <td class="text-end">
+                                @if (_bagOpeningBalance > 0)
+                                {
+                                    <span class="badge bg-danger bg-opacity-10 text-danger border border-danger-subtle fw-black px-2 py-1" style="font-size: 0.75rem;">@_bagOpeningBalance.ToString("C0") owed</span>
+                                }
+                                else if (_bagOpeningBalance < 0)
+                                {
+                                    <span class="badge bg-warning bg-opacity-25 text-dark border border-warning fw-black px-2 py-1" style="font-size: 0.75rem;">@Math.Abs(_bagOpeningBalance).ToString("C0") over</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle fw-black px-2 py-1" style="font-size: 0.75rem;"><i class="bi bi-check-circle-fill me-1"></i>Full</span>
+                                }
+                            </td>
+                            <td colspan="6"></td>
+                        </tr>
                     }
                 </tbody>
             </table>

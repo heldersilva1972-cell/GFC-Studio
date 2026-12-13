@@ -155,4 +155,5 @@ public class SystemSettings
     public string? WebappRevision { get; set; }
     public string? MobileRevision { get; set; }
     public string? PosRevision { get; set; }
+    public decimal BackupBagTargetAmount { get; set; } = 0m;
 }

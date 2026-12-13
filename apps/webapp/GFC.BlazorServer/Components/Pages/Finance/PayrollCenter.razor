@@ -171,6 +171,9 @@
                     </select>
                 </div>
             </div>
+            <button class="btn btn-outline-indigo border-indigo rounded-3 px-3 py-1 fw-bold x-small shadow-sm" style="color: #6366f1; border-color: #6366f160;" @onclick="() => _showPayrollPlotModal = true">
+                <i class="bi bi-bar-chart-line-fill me-1"></i> QUARTERLY PLOT
+            </button>
             <button class="btn btn-outline-indigo border-indigo rounded-3 px-3 py-1 fw-bold x-small shadow-sm" style="color: #6366f1; border-color: #6366f160;" @onclick="OpenPayrollSettings">
                 <i class="bi bi-gear-fill me-1"></i> PAYROLL SETTINGS
             </button>
@@ -192,7 +195,7 @@
                 <div>
                     <div class="x-small text-muted fw-bold text-uppercase tracking-tighter">Gross Payroll</div>
                     <div class="h5 fw-black mb-0 text-dark">$@FilteredData.Sum(d => d.TotalPay).ToString("N2")</div>
-                    <div class="text-muted" style="font-size: 0.6rem;">Club Total Earnings</div>
+                    <div class="text-muted" style="font-size: 0.6rem;">Employee Gross Wages</div>
                 </div>
             </div>
         </div>
@@ -358,39 +361,65 @@
                 <div class="card-body p-0">
                     <div class="list-group list-group-flush border-0">
                         <!-- Monthly Deposit -->
+                        @{
+                            var depositDue = _startDate.AddMonths(1);
+                            var depositDueDate = new DateTime(depositDue.Year, depositDue.Month, 15);
+                            int qNum = (_startDate.Month - 1) / 3 + 1;
+                            var qDueDate = qNum switch
+                            {
+                                1 => new DateTime(_startDate.Year, 4, 30),
+                                2 => new DateTime(_startDate.Year, 7, 31),
+                                3 => new DateTime(_startDate.Year, 10, 31),
+                                _ => new DateTime(_startDate.Year + 1, 1, 31)
+                            };
+                            var month941 = FilteredData.Sum(d => d.EmployerFicaSocialSecurity + d.EmployerFicaMedicare + d.FederalWithholding + d.FicaSocialSecurity + d.FicaMedicare);
+                            var quarter941 = _quarterData.Sum(d => d.EmployerFicaSocialSecurity + d.EmployerFicaMedicare + d.FederalWithholding + d.FicaSocialSecurity + d.FicaMedicare);
+                            var monthQuest = FilteredData.Sum(d => d.MaSui + d.MaPfml);
+                            var quarterQuest = _quarterData.Sum(d => d.MaSui + d.MaPfml);
+                        }
                         <div class="list-group-item p-3 border-0 border-bottom">
                             <div class="d-flex justify-content-between align-items-start">
                                 <div>
                                     <div class="x-small fw-black text-dark">Tax Deposit (Pmt) <span class="ms-2 font-monospace text-indigo">$@FilteredData.Sum(d => d.EmployerFicaSocialSecurity + d.EmployerFicaMedicare + d.FederalWithholding + d.FicaSocialSecurity + d.FicaMedicare + d.MaIncomeTax).ToString("N2")</span></div>
-                                    <div class="text-muted" style="font-size: 0.6rem;">Fed + MA Income Tax Withholding</div>
+                                    <div class="text-muted" style="font-size: 0.6rem;">Pay monthly via EFTPS (Fed) &amp; MassTaxConnect (MA) by the 15th</div>
                                 </div>
-                                <span class="badge bg-warning bg-opacity-10 text-warning x-small border border-warning-subtle py-1">Due Apr 15</span>
+                                <span class="badge bg-warning bg-opacity-10 text-warning x-small border border-warning-subtle py-1">Due @depositDueDate.ToString("MMM d")</span>
                             </div>
                         </div>
                         <!-- Quarterly 941 -->
                         <div class="list-group-item p-3 border-0 border-bottom">
-                            <div class="d-flex justify-content-between align-items-start">
-                                <div>
-                                    <div class="x-small fw-black text-dark">Form 941 (Quarterly) <span class="ms-2 font-monospace text-success">$@FilteredData.Sum(d => d.EmployerFicaSocialSecurity + d.EmployerFicaMedicare + d.FederalWithholding + d.FicaSocialSecurity + d.FicaMedicare).ToString("N2")</span></div>
-                                    <div class="d-flex align-items-center gap-2">
-                                        <div class="text-muted" style="font-size: 0.6rem;">FICA (SS/Med) + Federal W/H</div>
-                                        <button class="btn btn-link p-0 x-small fw-bold text-indigo text-decoration-none" style="font-size: 0.55rem;" @onclick="() => _show941Modal = true">VIEW BREAKDOWN</button>
-                                    </div>
-                                </div>
-                                <span class="badge bg-primary bg-opacity-10 text-primary x-small border border-primary-subtle py-1">Due Apr 30</span>
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <div class="x-small fw-black text-dark">Form 941 (Q@(qNum))</div>
+                                <span class="badge bg-primary bg-opacity-10 text-primary x-small border border-primary-subtle py-1">Due @qDueDate.ToString("MMM d")</span>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center x-small mb-1">
+                                <span class="text-muted">Q@(qNum) Total Due:</span>
+                                <span class="font-monospace fw-black text-success">$@quarter941.ToString("N2")</span>
+                            </div>
+                            <div class="text-muted mb-1" style="font-size: 0.65rem;">
+                                @string.Join(" • ", _qMonth941.Select(m => $"{m.MonthName}: ${m.Amount:N2}"))
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="text-muted" style="font-size: 0.6rem;">File &amp; pay quarterly via EFTPS (FICA + Fed W/H)</div>
+                                <button class="btn btn-link p-0 x-small fw-bold text-indigo text-decoration-none" style="font-size: 0.55rem;" @onclick="() => _show941Modal = true">VIEW BREAKDOWN</button>
                             </div>
                         </div>
                         <!-- State WR-1 -->
                         <div class="list-group-item p-3 border-0 border-bottom">
-                            <div class="d-flex justify-content-between align-items-start">
-                                <div>
-                                    <div class="x-small fw-black text-dark">MA QUEST / WR-1 <span class="ms-2 font-monospace text-primary">$@FilteredData.Sum(d => d.MaSui + d.MaPfml).ToString("N2")</span></div>
-                                    <div class="d-flex align-items-center gap-2">
-                                        <div class="text-muted" style="font-size: 0.6rem;">State UI + PFML Assessments</div>
-                                        <button class="btn btn-link p-0 x-small fw-bold text-indigo text-decoration-none" style="font-size: 0.55rem;" @onclick="() => _showQuestModal = true">VIEW BREAKDOWN</button>
-                                    </div>
-                                </div>
-                                <span class="badge bg-primary bg-opacity-10 text-primary x-small border border-primary-subtle py-1">Due Apr 30</span>
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <div class="x-small fw-black text-dark">MA QUEST / WR-1 (Q@(qNum))</div>
+                                <span class="badge bg-primary bg-opacity-10 text-primary x-small border border-primary-subtle py-1">Due @qDueDate.ToString("MMM d")</span>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center x-small mb-1">
+                                <span class="text-muted">Q@(qNum) Total Due:</span>
+                                <span class="font-monospace fw-black text-primary">$@quarterQuest.ToString("N2")</span>
+                            </div>
+                            <div class="text-muted mb-1" style="font-size: 0.65rem;">
+                                @string.Join(" • ", _qMonthQuest.Select(m => $"{m.MonthName}: ${m.Amount:N2}"))
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="text-muted" style="font-size: 0.6rem;">File &amp; pay quarterly via MA DUA / MassTaxConnect (UI + PFML)</div>
+                                <button class="btn btn-link p-0 x-small fw-bold text-indigo text-decoration-none" style="font-size: 0.55rem;" @onclick="() => _showQuestModal = true">VIEW BREAKDOWN</button>
                             </div>
                         </div>
                         <!-- Annual W-2 -->
@@ -409,6 +438,42 @@
                     <p class="x-small text-muted mb-0 mt-1">
                         <i class="bi bi-info-circle me-1"></i> These dates are standard IRS/DOR deadlines for monthly contributors.
                     </p>
+                </div>
+            </div>
+
+            @* Quarterly Tax & Liability Plot *@
+            <div class="card border-0 shadow-sm rounded-4 overflow-hidden mb-3 border">
+                <div class="card-header bg-white p-3 border-0 d-flex justify-content-between align-items-center">
+                    <h6 class="fw-black text-dark text-uppercase x-small tracking-widest mb-0">
+                        <i class="bi bi-bar-chart-fill me-2 text-indigo"></i>@_startDate.Year Quarterly Totals
+                    </h6>
+                    <span class="x-small text-muted">941 + QUEST</span>
+                </div>
+                <div class="card-body p-3 pt-1">
+                    @{
+                        var maxQ = _quarterlyChart.Any() ? _quarterlyChart.Max(q => q.Total941 + q.TotalQuest) : 1m;
+                        if (maxQ <= 0) maxQ = 1m;
+                    }
+                    @foreach (var q in _quarterlyChart)
+                    {
+                        var qCombined = q.Total941 + q.TotalQuest;
+                        var pct941 = (int)Math.Round((q.Total941 / maxQ) * 100m);
+                        var pctQuest = (int)Math.Round((q.TotalQuest / maxQ) * 100m);
+                        <div class="mb-2">
+                            <div class="d-flex justify-content-between x-small mb-1">
+                                <span class="fw-bold text-dark">Q@(q.Quarter)</span>
+                                <span class="font-monospace fw-bold text-dark">$@qCombined.ToString("N2")</span>
+                            </div>
+                            <div class="progress" style="height: 10px; border-radius: 6px; background: #f1f5f9;">
+                                <div class="progress-bar bg-success" role="progressbar" style="width: @(pct941)%" title="Form 941: $@q.Total941.ToString("N2")"></div>
+                                <div class="progress-bar bg-primary" role="progressbar" style="width: @(pctQuest)%" title="MA QUEST: $@q.TotalQuest.ToString("N2")"></div>
+                            </div>
+                        </div>
+                    }
+                    <div class="d-flex gap-3 mt-2 pt-2 border-top x-small text-muted">
+                        <span><span class="badge bg-success me-1">&nbsp;</span>Form 941</span>
+                        <span><span class="badge bg-primary me-1">&nbsp;</span>MA QUEST</span>
+                    </div>
                 </div>
             </div>
         </div>
@@ -722,32 +787,36 @@
                     <button type="button" class="btn-close" @onclick="() => _show941Modal = false"></button>
                 </div>
                 <div class="modal-body p-4">
+                    <div class="alert alert-light border py-2 px-3 mb-3 x-small">
+                        <div class="fw-black text-dark">Q@((_startDate.Month - 1) / 3 + 1) @_startDate.Year (@(new DateTime(_startDate.Year, ((_startDate.Month - 1) / 3) * 3 + 1, 1).ToString("MMM")) – @(new DateTime(_startDate.Year, ((_startDate.Month - 1) / 3) * 3 + 1, 1).AddMonths(2).ToString("MMM")))</div>
+                        <div class="text-muted">@string.Join(" • ", _qMonth941.Select(m => $"{m.MonthName}: ${m.Amount:N2}"))</div>
+                    </div>
                     <div class="bg-light p-3 rounded-3 mb-3 border">
                         <div class="d-flex justify-content-between mb-2">
-                            <span class="x-small fw-bold text-muted">Line 2: Total Wages</span>
-                            <span class="fw-black text-dark">$@FilteredData.Sum(d => d.TotalPay).ToString("N2")</span>
+                            <span class="x-small fw-bold text-muted">Line 2: Total Wages (Q@((_startDate.Month - 1) / 3 + 1) @_startDate.Year)</span>
+                            <span class="fw-black text-dark">$@_quarterData.Sum(d => d.TotalPay).ToString("N2")</span>
                         </div>
                         <div class="d-flex justify-content-between mb-2 border-top pt-2">
                              <span class="x-small fw-bold text-muted">Line 3: Fed Income Tax W/H</span>
-                             <span class="fw-black text-indigo">$@FilteredData.Sum(d => d.FederalWithholding).ToString("N2")</span>
+                             <span class="fw-black text-indigo">$@_quarterData.Sum(d => d.FederalWithholding).ToString("N2")</span>
                         </div>
                     </div>
                      <div class="bg-indigo bg-opacity-5 p-3 rounded-3 border-indigo border-opacity-25 border">
                          <div class="x-small fw-black text-indigo text-uppercase mb-2">Line 5: Social Security & Medicare</div>
                          <div class="d-flex justify-content-between mb-1">
                              <span class="x-small text-muted">5a: Social Security Tax (12.4%)</span>
-                             <span class="fw-bold text-dark">$@FilteredData.Sum(d => d.FicaSocialSecurity + d.EmployerFicaSocialSecurity).ToString("N2")</span>
+                             <span class="fw-bold text-dark">$@_quarterData.Sum(d => d.FicaSocialSecurity + d.EmployerFicaSocialSecurity).ToString("N2")</span>
                          </div>
                          <div class="d-flex justify-content-between">
                              <span class="x-small text-muted">5c: Medicare Tax (2.9%)</span>
-                             <span class="fw-bold text-dark">$@FilteredData.Sum(d => d.FicaMedicare + d.EmployerFicaMedicare).ToString("N2")</span>
+                             <span class="fw-bold text-dark">$@_quarterData.Sum(d => d.FicaMedicare + d.EmployerFicaMedicare).ToString("N2")</span>
                          </div>
                     </div>
                 </div>
                 <div class="modal-footer border-0 p-4 pt-0">
                     <div class="d-flex justify-content-between w-100 bg-indigo text-white p-3 rounded-4 shadow-sm" style="background: #6366f1;">
                          <span class="fw-black small text-uppercase tracking-wider">Total 941 Liability</span>
-                         <span class="fw-black h5 mb-0">$@FilteredData.Sum(d => d.EmployerFicaSocialSecurity + d.EmployerFicaMedicare + d.FederalWithholding + d.FicaSocialSecurity + d.FicaMedicare).ToString("N2")</span>
+                         <span class="fw-black h5 mb-0">$@_quarterData.Sum(d => d.EmployerFicaSocialSecurity + d.EmployerFicaMedicare + d.FederalWithholding + d.FicaSocialSecurity + d.FicaMedicare).ToString("N2")</span>
                     </div>
                 </div>
             </div>
@@ -765,9 +834,13 @@
                     <button type="button" class="btn-close" @onclick="() => _showQuestModal = false"></button>
                 </div>
                 <div class="modal-body p-4">
+                    <div class="alert alert-light border py-2 px-3 mb-3 x-small">
+                        <div class="fw-black text-dark">Q@((_startDate.Month - 1) / 3 + 1) @_startDate.Year (@(new DateTime(_startDate.Year, ((_startDate.Month - 1) / 3) * 3 + 1, 1).ToString("MMM")) – @(new DateTime(_startDate.Year, ((_startDate.Month - 1) / 3) * 3 + 1, 1).AddMonths(2).ToString("MMM")))</div>
+                        <div class="text-muted">@string.Join(" • ", _qMonthQuest.Select(m => $"{m.MonthName}: ${m.Amount:N2}"))</div>
+                    </div>
                     <div class="p-3 bg-white border rounded-4 mb-3 shadow-sm text-center">
-                         <div class="x-small fw-bold text-muted text-uppercase mb-1">Combined Gross Wages</div>
-                         <div class="h4 fw-black text-dark">$@FilteredData.Sum(d => d.TotalPay).ToString("N2")</div>
+                         <div class="x-small fw-bold text-muted text-uppercase mb-1">Combined Gross Wages (Q@((_startDate.Month - 1) / 3 + 1) @_startDate.Year)</div>
+                         <div class="h4 fw-black text-dark">$@_quarterData.Sum(d => d.TotalPay).ToString("N2")</div>
                     </div>
                     <div class="list-group list-group-flush border rounded-4 overflow-hidden">
                         <div class="list-group-item d-flex justify-content-between p-3">
@@ -775,22 +848,99 @@
                                  <div class="small fw-black text-dark">SUI Assessment</div>
                                  <div class="text-muted" style="font-size: 0.6rem;">State Unemployment (Employer)</div>
                              </div>
-                             <span class="fw-black text-primary">$@FilteredData.Sum(d => d.MaSui).ToString("N2")</span>
+                             <span class="fw-black text-primary">$@_quarterData.Sum(d => d.MaSui).ToString("N2")</span>
                         </div>
                         <div class="list-group-item d-flex justify-content-between p-3">
                              <div>
                                  <div class="small fw-black text-dark">PFML Assessment</div>
                                  <div class="text-muted" style="font-size: 0.6rem;">Paid Family & Medical Leave</div>
                              </div>
-                             <span class="fw-black text-primary">$@FilteredData.Sum(d => d.MaPfml).ToString("N2")</span>
+                             <span class="fw-black text-primary">$@_quarterData.Sum(d => d.MaPfml).ToString("N2")</span>
                         </div>
                     </div>
                 </div>
                 <div class="modal-footer border-0 p-4 pt-0">
                     <div class="d-flex justify-content-between w-100 bg-primary text-white p-3 rounded-4 shadow-sm">
                          <span class="fw-black small text-uppercase tracking-wider">Total Quest Payment</span>
-                         <span class="fw-black h5 mb-0">$@FilteredData.Sum(d => d.MaSui + d.MaPfml).ToString("N2")</span>
+                         <span class="fw-black h5 mb-0">$@_quarterData.Sum(d => d.MaSui + d.MaPfml).ToString("N2")</span>
                     </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_showPayrollPlotModal)
+{
+    <div class="modal-backdrop fade show"></div>
+    <div class="modal fade show d-block" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+                <div class="modal-header bg-light border-0 p-4">
+                    <h6 class="fw-black mb-0 text-uppercase tracking-widest text-indigo"><i class="bi bi-bar-chart-line-fill me-2"></i>@_startDate.Year Quarterly Payroll &amp; Tax Plot</h6>
+                    <button type="button" class="btn-close" @onclick="() => _showPayrollPlotModal = false"></button>
+                </div>
+                <div class="modal-body p-4">
+                    @{
+                        var maxGross = _quarterlyChart.Any() ? _quarterlyChart.Max(q => q.GrossPayroll) : 1m;
+                        if (maxGross <= 0) maxGross = 1m;
+                    }
+                    @foreach (var q in _quarterlyChart)
+                    {
+                        var pctGross = (int)Math.Round((q.GrossPayroll / maxGross) * 100m);
+                        var pct941 = (int)Math.Round((q.Total941 / maxGross) * 100m);
+                        var pctQuest = (int)Math.Round((q.TotalQuest / maxGross) * 100m);
+                        var pctMaTax = (int)Math.Round((q.MaIncomeTax / maxGross) * 100m);
+                        var totalTaxes = q.Total941 + q.TotalQuest + q.MaIncomeTax;
+                        var prevQ = q.Quarter > 1 ? _quarterlyChart.FirstOrDefault(x => x.Quarter == q.Quarter - 1) : default;
+                        decimal? grossDiffPct = (q.Quarter > 1 && prevQ.GrossPayroll > 0) ? ((q.GrossPayroll - prevQ.GrossPayroll) / prevQ.GrossPayroll) * 100m : null;
+                        var prevTaxes = prevQ.Total941 + prevQ.TotalQuest + prevQ.MaIncomeTax;
+                        decimal? taxDiffPct = (q.Quarter > 1 && prevTaxes > 0) ? ((totalTaxes - prevTaxes) / prevTaxes) * 100m : null;
+                        <div class="mb-3 p-3 bg-light rounded-3 border">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="fw-black text-dark">Q@(q.Quarter) @_startDate.Year</span>
+                                <span class="x-small text-muted">
+                                    Total Taxes: <strong class="text-dark">$@totalTaxes.ToString("N2")</strong>
+                                    @if (taxDiffPct.HasValue)
+                                    {
+                                        <span class="badge ms-1 @(taxDiffPct.Value >= 0 ? "bg-danger bg-opacity-10 text-danger" : "bg-success bg-opacity-10 text-success")">
+                                            @(taxDiffPct.Value >= 0 ? "+" : "")@taxDiffPct.Value.ToString("N1")% vs Q@(q.Quarter - 1)
+                                        </span>
+                                    }
+                                </span>
+                            </div>
+                            <div class="mb-1">
+                                <div class="d-flex justify-content-between x-small">
+                                    <span>
+                                        Gross Payroll
+                                        @if (grossDiffPct.HasValue)
+                                        {
+                                            <span class="badge ms-1 @(grossDiffPct.Value >= 0 ? "bg-primary bg-opacity-10 text-primary" : "bg-secondary bg-opacity-10 text-secondary")">
+                                                @(grossDiffPct.Value >= 0 ? "+" : "")@grossDiffPct.Value.ToString("N1")% vs Q@(q.Quarter - 1)
+                                            </span>
+                                        }
+                                    </span>
+                                    <span class="font-monospace fw-bold">$@q.GrossPayroll.ToString("N2")</span>
+                                </div>
+                                <div class="progress" style="height: 8px;"><div class="progress-bar bg-dark" style="width: @(pctGross)%"></div></div>
+                            </div>
+                            <div class="mb-1">
+                                <div class="d-flex justify-content-between x-small"><span>Form 941 (Fed + FICA) <span class="text-muted">(Fed W/H: $@q.FedWh.ToString("N2") • SS: $@q.SsTotal.ToString("N2") • Med: $@q.MedTotal.ToString("N2"))</span></span><span class="font-monospace fw-bold text-success">$@q.Total941.ToString("N2")</span></div>
+                                <div class="progress" style="height: 8px;"><div class="progress-bar bg-success" style="width: @(pct941)%"></div></div>
+                            </div>
+                            <div class="mb-1">
+                                <div class="d-flex justify-content-between x-small"><span>MA QUEST (SUI + PFML) <span class="text-muted">(SUI: $@q.SuiTotal.ToString("N2") • PFML: $@q.PfmlTotal.ToString("N2"))</span></span><span class="font-monospace fw-bold text-primary">$@q.TotalQuest.ToString("N2")</span></div>
+                                <div class="progress" style="height: 8px;"><div class="progress-bar bg-primary" style="width: @(pctQuest)%"></div></div>
+                            </div>
+                            <div>
+                                <div class="d-flex justify-content-between x-small"><span>MA Income Tax</span><span class="font-monospace fw-bold text-warning">$@q.MaIncomeTax.ToString("N2")</span></div>
+                                <div class="progress" style="height: 8px;"><div class="progress-bar bg-warning" style="width: @(pctMaTax)%"></div></div>
+                            </div>
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer border-0 p-4 pt-0">
+                    <button type="button" class="btn btn-secondary rounded-pill px-4 fw-bold x-small" @onclick="() => _showPayrollPlotModal = false">CLOSE</button>
                 </div>
             </div>
         </div>
@@ -891,6 +1041,19 @@
                         }
                         else if (_activeSettingsTab == "Taxes")
                         {
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <span class="x-small fw-bold text-muted">Rates apply to wages paid in the selected year (effective Jan 1):</span>
+                                <select class="form-select form-select-sm fw-bold" style="width: 110px;" value="@_taxSettingsYear" @onchange="OnTaxSettingsYearChanged">
+                                    @foreach (var yr in _availableYears.OrderByDescending(y => y))
+                                    {
+                                        <option value="@yr">@yr</option>
+                                    }
+                                    @if (!_availableYears.Contains(DateTime.Now.Year + 1))
+                                    {
+                                        <option value="@(DateTime.Now.Year + 1)">@(DateTime.Now.Year + 1)</option>
+                                    }
+                                </select>
+                            </div>
                             <div class="row g-4">
                                 <div class="col-md-6">
                                     <div class="card border-0 bg-white rounded-4 p-4 h-100 shadow-sm border-start border-4 border-indigo">
@@ -969,7 +1132,7 @@
 }
 
 <div class="print-only">
-    @foreach (var item in FilteredData)
+    @foreach (var item in FilteredData.Where(d => d.TotalPay > 0))
     {
         <div class="page-break">
             <div class="card-stub bg-white mx-auto">
@@ -1095,6 +1258,12 @@
     private DateTime _startDate;
     private DateTime _endDate;
     private List<EmployeeHoursDto> _data = new();
+    private List<EmployeeHoursDto> _quarterData = new();
+    private List<(string MonthName, decimal Amount)> _qMonth941 = new();
+    private List<(string MonthName, decimal Amount)> _qMonthQuest = new();
+    private bool _showPayrollPlotModal = false;
+    private int _loadedChartYear = 0;
+    private List<(int Quarter, decimal GrossPayroll, decimal Total941, decimal FedWh, decimal SsTotal, decimal MedTotal, decimal TotalQuest, decimal SuiTotal, decimal PfmlTotal, decimal MaIncomeTax)> _quarterlyChart = new();
 
     private List<EmployeeHoursDto> FilteredData => _data?
         .OrderBy(d => d.Username == "miscellaneous" ? 1 : 0)
@@ -1187,6 +1356,44 @@
         await JSRuntime.InvokeVoidAsync("window.print");
     }
 
+    private int _taxSettingsYear = DateTime.Now.Year;
+    private sealed class PayrollTaxRateRow
+    {
+        public int Year { get; set; }
+        public decimal MaStateTaxRate { get; set; }
+        public decimal PfmlEmployeeRate { get; set; }
+        public decimal PfmlEmployerRate { get; set; }
+        public decimal FicaEmployeeRate { get; set; }
+        public decimal FicaEmployerRate { get; set; }
+        public decimal MaUnemploymentRate { get; set; }
+    }
+
+    private async Task LoadTaxRatesForYear(int year)
+    {
+        using var db = await DbFactory.CreateDbContextAsync();
+        var rate = await db.Database.SqlQueryRaw<PayrollTaxRateRow>(
+            "SELECT TOP 1 Year, MaStateTaxRate, PfmlEmployeeRate, PfmlEmployerRate, FicaEmployeeRate, FicaEmployerRate, MaUnemploymentRate FROM PayrollTaxRates WHERE Year <= {0} ORDER BY Year DESC",
+            year).FirstOrDefaultAsync();
+        if (rate != null)
+        {
+            _maStateTaxRate = rate.MaStateTaxRate;
+            _pfmlEmployeeRate = rate.PfmlEmployeeRate;
+            _pfmlEmployerRate = rate.PfmlEmployerRate;
+            _ficaEmployeeRate = rate.FicaEmployeeRate;
+            _ficaEmployerRate = rate.FicaEmployerRate;
+            _maUnemploymentRate = rate.MaUnemploymentRate;
+        }
+    }
+
+    private async Task OnTaxSettingsYearChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var yr))
+        {
+            _taxSettingsYear = yr;
+            await LoadTaxRatesForYear(yr);
+        }
+    }
+
     private async Task LoadData()
     {
         _loading = true;
@@ -1205,7 +1412,52 @@
 
         try 
         {
+            _taxSettingsYear = _startDate.Year;
+            await LoadTaxRatesForYear(_startDate.Year);
             _data = await FinancialService.GetEmployeeHoursAsync(_startDate, _endDate, null, "Main");
+            int qStartMonth = ((_startDate.Month - 1) / 3) * 3 + 1;
+            var qStart = new DateTime(_startDate.Year, qStartMonth, 1);
+            var qEnd = qStart.AddMonths(3).AddDays(-1);
+            _quarterData = await FinancialService.GetEmployeeHoursAsync(qStart, qEnd, null, "Main");
+            var mTasks = Enumerable.Range(0, 3).Select(i =>
+            {
+                var ms = qStart.AddMonths(i);
+                var me = ms.AddMonths(1).AddDays(-1);
+                return FinancialService.GetEmployeeHoursAsync(ms, me, null, "Main");
+            }).ToArray();
+            var mResults = await Task.WhenAll(mTasks);
+            _qMonth941 = Enumerable.Range(0, 3).Select(i => (
+                qStart.AddMonths(i).ToString("MMM"),
+                mResults[i].Sum(d => d.EmployerFicaSocialSecurity + d.EmployerFicaMedicare + d.FederalWithholding + d.FicaSocialSecurity + d.FicaMedicare)
+            )).ToList();
+            _qMonthQuest = Enumerable.Range(0, 3).Select(i => (
+                qStart.AddMonths(i).ToString("MMM"),
+                mResults[i].Sum(d => d.MaSui + d.MaPfml)
+            )).ToList();
+
+            if (_loadedChartYear != _startDate.Year)
+            {
+                _loadedChartYear = _startDate.Year;
+                var qTasks = Enumerable.Range(1, 4).Select(q =>
+                {
+                    var qs = new DateTime(_startDate.Year, (q - 1) * 3 + 1, 1);
+                    var qe = qs.AddMonths(3).AddDays(-1);
+                    return FinancialService.GetEmployeeHoursAsync(qs, qe, null, "Main");
+                }).ToArray();
+                var qResults = await Task.WhenAll(qTasks);
+                _quarterlyChart = Enumerable.Range(1, 4).Select(q => (
+                    q,
+                    qResults[q - 1].Sum(d => d.TotalPay),
+                    qResults[q - 1].Sum(d => d.EmployerFicaSocialSecurity + d.EmployerFicaMedicare + d.FederalWithholding + d.FicaSocialSecurity + d.FicaMedicare),
+                    qResults[q - 1].Sum(d => d.FederalWithholding),
+                    qResults[q - 1].Sum(d => d.FicaSocialSecurity + d.EmployerFicaSocialSecurity),
+                    qResults[q - 1].Sum(d => d.FicaMedicare + d.EmployerFicaMedicare),
+                    qResults[q - 1].Sum(d => d.MaSui + d.MaPfml),
+                    qResults[q - 1].Sum(d => d.MaSui),
+                    qResults[q - 1].Sum(d => d.MaPfml),
+                    qResults[q - 1].Sum(d => d.MaIncomeTax)
+                )).ToList();
+            }
             
             using var db = await DbFactory.CreateDbContextAsync();
 
@@ -1386,6 +1638,7 @@
 
     private async Task SavePayrollSettings()
     {
+        if (!await JSRuntime.InvokeAsync<bool>("confirm", $"Apply payroll & tax configurations for {_taxSettingsYear}?")) return;
         _isSavingSettings = true;
         try
         {
@@ -1422,16 +1675,35 @@
                 }
             }
             
-            // Save global tax updates
-            var sys = await db.SystemSettings.FirstOrDefaultAsync();
-            if (sys != null)
+            // Save per-year tax rates
+            await db.Database.ExecuteSqlInterpolatedAsync($@"
+                IF EXISTS (SELECT 1 FROM PayrollTaxRates WHERE Year = {_taxSettingsYear})
+                    UPDATE PayrollTaxRates
+                    SET MaStateTaxRate = {_maStateTaxRate},
+                        PfmlEmployeeRate = {_pfmlEmployeeRate},
+                        PfmlEmployerRate = {_pfmlEmployerRate},
+                        FicaEmployeeRate = {_ficaEmployeeRate},
+                        FicaEmployerRate = {_ficaEmployerRate},
+                        MaUnemploymentRate = {_maUnemploymentRate},
+                        ModifiedDate = GETUTCDATE()
+                    WHERE Year = {_taxSettingsYear}
+                ELSE
+                    INSERT INTO PayrollTaxRates (Year, MaStateTaxRate, PfmlEmployeeRate, PfmlEmployerRate, FicaEmployeeRate, FicaEmployerRate, MaUnemploymentRate)
+                    VALUES ({_taxSettingsYear}, {_maStateTaxRate}, {_pfmlEmployeeRate}, {_pfmlEmployerRate}, {_ficaEmployeeRate}, {_ficaEmployerRate}, {_maUnemploymentRate})");
+
+            // Keep SystemSettings in sync for the current year
+            if (_taxSettingsYear == DateTime.Now.Year)
             {
-                sys.MaStateTaxRate = _maStateTaxRate;
-                sys.PfmlEmployeeRate = _pfmlEmployeeRate;
-                sys.PfmlEmployerRate = _pfmlEmployerRate;
-                sys.FicaEmployeeRate = _ficaEmployeeRate;
-                sys.FicaEmployerRate = _ficaEmployerRate;
-                sys.MaUnemploymentRate = _maUnemploymentRate;
+                var sys = await db.SystemSettings.FirstOrDefaultAsync();
+                if (sys != null)
+                {
+                    sys.MaStateTaxRate = _maStateTaxRate;
+                    sys.PfmlEmployeeRate = _pfmlEmployeeRate;
+                    sys.PfmlEmployerRate = _pfmlEmployerRate;
+                    sys.FicaEmployeeRate = _ficaEmployeeRate;
+                    sys.FicaEmployerRate = _ficaEmployerRate;
+                    sys.MaUnemploymentRate = _maUnemploymentRate;
+                }
             }
             
             await db.SaveChangesAsync();
@@ -1475,6 +1747,7 @@
 
     private async Task SaveTaxRates()
     {
+        if (!await JSRuntime.InvokeAsync<bool>("confirm", $"Save tax bracket changes for {_selectedTaxYear}?")) return;
         _savingTax = true;
         try
         {
@@ -1550,6 +1823,7 @@
 
     private async Task CreateBaseline()
     {
+        if (!await JSRuntime.InvokeAsync<bool>("confirm", "Initialize/Re-initialize 2026 baseline? This will overwrite any custom 2026 tax brackets.")) return;
         _savingTax = true;
         try
         {

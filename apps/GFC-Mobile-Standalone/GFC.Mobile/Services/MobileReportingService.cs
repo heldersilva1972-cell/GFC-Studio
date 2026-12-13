@@ -198,14 +198,15 @@ public class MobileReportingService : IMobileReportingService
         catch { return 1200; }
     }
 
-    public async Task<decimal> GetCumulativeBagDebtAsync(DateTime date)
+    public async Task<decimal> GetCumulativeBagDebtAsync(DateTime date, string? shiftType = null)
     {
-        const string cacheKey = "gfc_last_bag_debt";
+        var cacheKey = string.IsNullOrEmpty(shiftType) ? "gfc_last_bag_debt" : $"gfc_last_bag_debt_{shiftType}";
         try
         {
             if (await _connectivity.GateAsync("GetBagDebt"))
             {
                 var url = $"/api/mobile-reporting/bag-debt?date={date:yyyy-MM-dd}";
+                if (!string.IsNullOrEmpty(shiftType)) url += $"&shiftType={Uri.EscapeDataString(shiftType)}";
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
                 var debt = await _http.GetFromJsonAsync<decimal>(url, cts.Token);
                 try

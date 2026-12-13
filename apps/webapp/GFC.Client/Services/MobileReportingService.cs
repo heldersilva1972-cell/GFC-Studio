@@ -38,9 +38,11 @@ public class MobileReportingService : IMobileReportingService
         return await _http.GetFromJsonAsync<decimal>($"api/mobile-reporting/carryover?date={date:yyyy-MM-dd}&shiftType={shiftType}");
     }
 
-    public async Task<decimal> GetCumulativeBagDebtAsync(DateTime date)
+    public async Task<decimal> GetCumulativeBagDebtAsync(DateTime date, string? shiftType = null)
     {
-        return await _http.GetFromJsonAsync<decimal>($"api/mobile-reporting/bag-debt?date={date:yyyy-MM-dd}");
+        var url = $"api/mobile-reporting/bag-debt?date={date:yyyy-MM-dd}";
+        if (!string.IsNullOrEmpty(shiftType)) url += $"&shiftType={Uri.EscapeDataString(shiftType)}";
+        return await _http.GetFromJsonAsync<decimal>(url);
     }
 
     public async Task<(bool NeedsReminder, string? Message)> GetPreviousShiftReminderAsync(DateTime date, string shiftType)

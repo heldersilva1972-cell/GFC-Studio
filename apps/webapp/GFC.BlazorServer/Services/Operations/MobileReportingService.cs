@@ -162,13 +162,31 @@ public class MobileReportingService : IMobileReportingService
         }
     }
 
-    public async Task<decimal> GetCumulativeBagDebtAsync(DateTime date)
+    public async Task<decimal> GetCumulativeBagDebtAsync(DateTime date, string? shiftType = null)
     {
         using var db = await _dbFactory.CreateDbContextAsync();
-        return await db.LotteryShifts.AsNoTracking()
-            .Where(s => s.ShiftDate.Date <= date.Date && (s.Status == "Submitted" || s.Status == "Draft"))
-            .SumAsync(s => s.BackupBagAmount - s.BagRefillAmount);
+        var day = date.Date;
+        var query = db.LotteryShifts.AsNoTracking()
+            .Where(s => s.Status == "Submitted" || s.Status == "Draft");
 
+        if (string.Equals(shiftType, "Night", StringComparison.OrdinalIgnoreCase))
+        {
+            // [BAG DEBT FIX] Exclude the Night shift being worked on so its own auto-saved draft
+            // (refill/bag-out) can't cancel itself out. Include all prior days + today's Day shift.
+            query = query.Where(s => s.ShiftDate.Date < day || (s.ShiftDate.Date == day && s.ShiftType == "Day"));
+        }
+        else if (string.Equals(shiftType, "Day", StringComparison.OrdinalIgnoreCase))
+        {
+            // Day shift: only debt carried in from prior days.
+            query = query.Where(s => s.ShiftDate.Date < day);
+        }
+        else
+        {
+            // Legacy behavior for older tablets that don't send a shift type.
+            query = query.Where(s => s.ShiftDate.Date <= day);
+        }
+
+        return await query.SumAsync(s => s.BackupBagAmount - s.BagRefillAmount);
     }
 
     public async Task<(bool NeedsReminder, string? Message)> GetPreviousShiftReminderAsync(DateTime date, string shiftType)

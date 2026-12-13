@@ -88,9 +88,9 @@ public class MobileReportingController : ControllerBase
     }
 
     [HttpGet("bag-debt")]
-    public async Task<ActionResult<decimal>> GetBagDebt(DateTime date)
+    public async Task<ActionResult<decimal>> GetBagDebt(DateTime date, string? shiftType = null)
     {
-        return await _reportingService.GetCumulativeBagDebtAsync(date);
+        return await _reportingService.GetCumulativeBagDebtAsync(date, shiftType);
     }
 
     [HttpGet("previous-shift-reminder")]
