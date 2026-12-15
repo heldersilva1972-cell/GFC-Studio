@@ -25,6 +25,8 @@
     }
 </style>
 
+@inject IJSRuntime JSRuntime
+
 <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.4); backdrop-filter: blur(8px);">
     <div class="modal-dialog modal-dialog-centered finance-modal-content">
         <div class="modal-content border-0 shadow-lg" style="border-radius: 28px;">
@@ -285,7 +287,10 @@
                             }
                             <div class="d-flex gap-2">
                                 <button type="button" class="btn btn-light rounded-pill px-4" @onclick="OnClose">Cancel</button>
-                                <button type="submit" class="btn btn-primary rounded-pill px-4 shadow-sm">Save Bill</button>
+                                @if (HasBillChanges)
+                                {
+                                    <button type="submit" class="btn btn-primary rounded-pill px-4 shadow-sm">Save Bill</button>
+                                }
                             </div>
                         </div>
                     </div>
@@ -310,6 +315,15 @@
     private string BillType { get; set; } = "Standard";
     private int? SelectedLoanId { get; set; }
 
+    private string _originalBillSnapshot = string.Empty;
+    private bool HasBillChanges => Bill.Id == 0 || ShowNewVendor || GetBillSnapshot() != _originalBillSnapshot;
+
+    private static readonly System.Text.Json.JsonSerializerOptions _snapshotJsonOptions = new()
+    {
+        ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles
+    };
+    private string GetBillSnapshot() => System.Text.Json.JsonSerializer.Serialize(Bill, _snapshotJsonOptions);
+
     protected override async Task OnInitializedAsync()
     {
         Vendors = (await FinanceService.GetAllVendorsAsync()).ToList();
@@ -321,6 +335,7 @@
             BillType = "Loan";
             SelectedLoanId = Bill.LoanId.Value;
         }
+        _originalBillSnapshot = GetBillSnapshot();
     }
 
     private void SetBillType(string type)
@@ -402,6 +417,19 @@
     private async Task HandleSubmit()
     {
         ValidationError = null;
+
+        if (Bill.Id > 0)
+        {
+            if (GetBillSnapshot() == _originalBillSnapshot && !ShowNewVendor)
+            {
+                await OnClose.InvokeAsync();
+                return;
+            }
+            if (!await JSRuntime.InvokeAsync<bool>("confirm", "Save changes to this bill?"))
+            {
+                return;
+            }
+        }
 
         if (Bill.IsRecurring)
         {
