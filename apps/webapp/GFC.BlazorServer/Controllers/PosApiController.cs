@@ -905,6 +905,8 @@ public class PosApiController : ControllerBase
                         catch (Exception invEx)
                         {
                             _logger.LogWarning("Could not adjust stock for item {Id} ({Name}): {Msg}", parent.Id, parent.Name, invEx.Message);
+                            foreach (var entry in db.ChangeTracker.Entries<LiquorItem>().Where(e => e.State != EntityState.Unchanged))
+                                entry.State = EntityState.Unchanged;
                         }
                     }
 
@@ -963,6 +965,8 @@ public class PosApiController : ControllerBase
                             catch (Exception invEx)
                             {
                                 _logger.LogWarning("Could not adjust stock for modifier item {Id} ({Name}): {Msg}", mod.Id, mod.Name, invEx.Message);
+                                foreach (var entry in db.ChangeTracker.Entries<LiquorItem>().Where(e => e.State != EntityState.Unchanged))
+                                    entry.State = EntityState.Unchanged;
                             }
                         }
                     }
@@ -1005,6 +1009,11 @@ public class PosApiController : ControllerBase
                 }
 
                 // 2. Update the existing PosSale row in-place
+                if (saleDto.IsCorrection && string.IsNullOrEmpty(existingSale.OriginalItemsJson))
+                {
+                    existingSale.OriginalItemsJson = existingSale.ItemsJson;
+                }
+
                 if (saleDto.IsCorrection && saleDto.OriginalTotal == 0 && existingSale.TotalAmount > 0)
                 {
                     existingSale.OriginalTotal = existingSale.TotalAmount;
@@ -1097,9 +1106,13 @@ public class PosApiController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to save POS sale");
-            _syncLog.RecordError(saleDto?.TerminalName ?? "POS Terminal", "POST api/pos/sale", ex.Message, $"Sale ID: {saleDto?.Id}, Total: {saleDto?.TotalAmount:C}");
-            return StatusCode(500, ex.Message);
+            var inner = ex.InnerException;
+            while (inner?.InnerException != null) inner = inner.InnerException;
+            var errDetail = inner != null ? $"{ex.Message} | Inner: {inner.Message}" : ex.Message;
+
+            _logger.LogError(ex, "Failed to save POS sale {SaleId}: {Detail}", saleDto?.Id, errDetail);
+            _syncLog.RecordError(saleDto?.TerminalName ?? "POS Terminal", "POST api/pos/sale", errDetail, $"Sale ID: {saleDto?.Id}, Total: {saleDto?.TotalAmount:C}");
+            return StatusCode(500, errDetail);
         }
     }
 

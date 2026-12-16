@@ -33,6 +33,7 @@ namespace GFC.BlazorServer.Data.Entities
         public decimal? AmountReceived { get; set; }
         public decimal? ChangeDue { get; set; }
         public decimal OriginalTotal { get; set; }
+        public string? OriginalItemsJson { get; set; }
         public int? ActiveEventId { get; set; }
     }
 }

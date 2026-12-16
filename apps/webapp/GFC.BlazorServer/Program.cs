@@ -1141,6 +1141,12 @@ builder.Services.AddScoped<ISecurityNotificationService, SecurityNotificationSer
                             IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('LiquorItems') AND name = 'BottleSize') ALTER TABLE LiquorItems ADD BottleSize NVARCHAR(50) NULL;
                             IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('LiquorItems') AND name = 'MinStockLimit') ALTER TABLE LiquorItems ADD MinStockLimit INT NOT NULL DEFAULT 2;
                         END
+
+                        -- PosSales Correction History
+                        IF EXISTS (SELECT * FROM sys.tables WHERE name = 'PosSales')
+                        BEGIN
+                            IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('PosSales') AND name = 'OriginalItemsJson') ALTER TABLE dbo.PosSales ADD OriginalItemsJson NVARCHAR(MAX) NULL;
+                        END
                     ";
                     dbContext.Database.ExecuteSqlRaw(comprehensiveFixSql);
                     Console.WriteLine(">>> COMPREHENSIVE Liquor & Media Schema Verification Applied.");
