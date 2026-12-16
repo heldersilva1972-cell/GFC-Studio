@@ -1,0 +1,223 @@
+@namespace GFC.Pos.UI.Shared
+@using GFC.Pos.UI.Pages
+
+<aside class="pos-cart @(IsDartsModeActive ? "darts-mode-active" : (IsUpstairsModeActive ? "upstairs-mode-active" : ""))">
+    <div class="cart-header">
+        <div class="d-flex align-items-center gap-2">
+            <h3 class="fw-black m-0 me-1">ACTIVE ORDER</h3>
+            <div class="items-count-badge">
+                <span class="count">@CartItems.Sum(x => x.Quantity)</span>
+                <span class="label">ITEMS</span>
+            </div>
+            @if (EnableUpstairsPricingButton && !IsDartsModeActive)
+            {
+                <button type="button" class="btn-upstairs-header @(IsUpstairsModeActive ? "active" : "")" @onclick="OnToggleUpstairsMode" title="Toggle Upstairs Event Pricing for this order">
+                    <i class="bi bi-building-up"></i>
+                    <span>UPSTAIRS</span>
+                </button>
+            }
+        </div>
+        <button class="btn-clear-header" @onclick="OnClearCart">
+            <i class="bi bi-trash3-fill"></i> CLEAR
+        </button>
+    </div>
+
+    <div id="cartItemsList" class="cart-items">
+        @if (CartItems.Count == 0)
+        {
+            <div class="text-center py-5 opacity-25">
+                <i class="bi bi-cart3 fs-1 d-block mb-2"></i>
+                <p class="fw-bold">No Items Selected</p>
+            </div>
+        }
+        else
+        {
+            @foreach (var item in CartItems.Where(x => x.Category != "TOKEN_CREDIT"))
+            {
+                var associatedCredit = CartItems.FirstOrDefault(x => x.Category == "TOKEN_CREDIT" && x.AssociatedCartItemId == item.CartItemId);
+
+                <div class="cart-item-wrapper animate__animated animate__fadeInRight animate__faster mb-2"
+                     @onclick="() => OnSelectCartItem.InvokeAsync(item)"
+                     @ondblclick="() => OnQuickComp.InvokeAsync(item)"
+                     @ontouchstart="() => OnStartLongPress.InvokeAsync(item)"
+                     @ontouchend="OnCancelLongPress"
+                     @ontouchcancel="OnCancelLongPress"
+                     style="@(associatedCredit != null ? "border: 2px solid #86efac; border-radius: 12px; background: rgba(240, 253, 244, 0.45); overflow: hidden; box-shadow: 0 4px 10px rgba(134, 239, 172, 0.1);" : (item.IsComped ? "border: 2px solid #c026d3; border-radius: 12px; background: rgba(253, 244, 255, 0.7); overflow: hidden; box-shadow: 0 4px 10px rgba(192, 38, 211, 0.15);" : (SelectedCartItem == item ? "box-shadow: 0 0 0 2px #8b5cf6; border-radius: 12px; background: rgba(139, 92, 246, 0.06); overflow: hidden;" : "border-radius: 12px; overflow: hidden;")))">
+                    <div class="cart-item-pill @(item.Name.Contains("(TOKEN SALE)") ? "is-token-sale" : "") @(item.Name.Contains("(TOKEN REDEEMED)") ? "is-token-redeem" : "") @(item.IsComped ? "is-comp-item" : "") mb-0" style="cursor: pointer; border-bottom-left-radius: @(item.Modifiers.Any() ? "0" : ""); border-bottom-right-radius: @(item.Modifiers.Any() ? "0" : ""); @(SelectedCartItem == item ? "border-color: transparent;" : "")">
+                        <div class="item-info">
+                            <div class="qty-badge @(SelectedCartItem == item ? "is-selected" : "")" style="@(item.IsComped ? "background: #c026d3 !important; color: white !important;" : "")">@item.Quantity</div>
+                            <div class="name">
+                                @if (item.Name.Contains("(TOKEN SALE)"))
+                                {
+                                    @item.Name.Replace("(TOKEN SALE)", "") <span class="token-sale-highlight">(TOKEN SALE)</span>
+                                }
+                                else if (item.Name.Contains("(TOKEN REDEEMED)"))
+                                {
+                                    @item.Name.Replace("(TOKEN REDEEMED)", "") <span class="token-redeem-highlight">(TOKEN REDEEMED)</span>
+                                }
+                                else
+                                {
+                                    @item.Name
+                                }
+                                @if (item.IsComped)
+                                {
+                                    <span class="badge ms-2" style="background: #c026d3; color: white; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.5px; border-radius: 6px;">
+                                        @(item.CompType == "BIRTHDAY" ? "🎂 BIRTHDAY COMP" : "🍸 COMP DRINK")
+                                    </span>
+                                }
+                                else if (item.IsUpstairsPrice)
+                                {
+                                    <span class="badge ms-2" style="background: #f59e0b; color: #ffffff; font-size: 0.65rem; font-weight: 800; letter-spacing: 0.5px; border-radius: 6px;">
+                                        🏢 UPSTAIRS
+                                    </span>
+                                }
+                            </div>
+                        </div>
+                        <div class="d-flex align-items-center">
+                            @{
+                                var catUpper = (item.Category ?? "").Trim().ToUpper();
+                            }
+                            @if (DynamicTokenMode && !IsUpstairsModeActive && !item.IsUpstairsPrice && (catUpper == "BEER" || catUpper == "LIQUOR" || catUpper == "WINE" || catUpper == "SELTZER" || catUpper == "SELTZERS" || catUpper == "CIDER" || catUpper == "CIDERS") && !item.IsTokenApplied && item.Price > 0 && catUpper != "TOKENS" && !item.Name.Contains("(TOKEN SALE)"))
+                            {
+                                <button type="button" class="btn btn-sm btn-link text-primary p-0 border-0 bg-transparent me-2" title="Sell as Gift Token" @onclick:stopPropagation="true" @onclick="() => OnConvertToToken.InvokeAsync(item)">
+                                    <i class="bi bi-gift-fill fs-5" style="color: #3b82f6 !important;"></i>
+                                </button>
+                            }
+
+                            @if (item.IsComped)
+                            {
+                                <span class="price-tag d-flex flex-column align-items-end me-2" style="line-height: 1.1;">
+                                    <span class="text-success fw-black" style="font-size: 0.95rem;">$0.00</span>
+                                    <span class="text-muted text-decoration-line-through fw-bold" style="font-size: 0.7rem; opacity: 0.65;">$@((item.OriginalPrice * item.Quantity).ToString("N2"))</span>
+                                </span>
+                            }
+                            else if (associatedCredit != null)
+                            {
+                                var remainingPrice = (item.Price + associatedCredit.Price) * item.Quantity;
+                                <span class="price-tag d-flex flex-column align-items-end me-2" style="line-height: 1.1;">
+                                    <span class="text-success fw-black" style="font-size: 0.95rem;">OWED: $@remainingPrice.ToString("N2")</span>
+                                    <span class="text-muted text-decoration-line-through fw-bold" style="font-size: 0.7rem; opacity: 0.65;">$@((item.Price * item.Quantity).ToString("N2"))</span>
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="price-tag">$@((item.Price * item.Quantity).ToString("N2"))</span>
+                            }
+
+                            <button class="btn-remove" @onclick:stopPropagation="true" @onclick="() => OnRemoveItem.InvokeAsync(item)">
+                                <i class="bi bi-dash-circle-fill"></i>
+                            </button>
+                        </div>
+                    </div>
+                    @if (item.Modifiers != null && item.Modifiers.Any())
+                    {
+                        <div class="cart-modifiers px-3 pb-2 pt-2" style="background: rgba(0,0,0,0.03); border-radius: 0 0 12px 12px; border-top: 1px dashed rgba(0,0,0,0.1);">
+                            @foreach (var mod in item.Modifiers)
+                            {
+                                <div class="d-flex justify-content-between align-items-center mb-1 text-muted small" style="font-size: 0.8rem; font-weight: 700;">
+                                    <div><i class="bi bi-arrow-return-right me-2 opacity-50"></i> + @mod.Name @(mod.Quantity > 1 ? $"x{mod.Quantity}" : "")</div>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span>$@((mod.Price * mod.Quantity).ToString("N2"))</span>
+                                        <button class="btn btn-sm text-danger p-0 border-0 bg-transparent" @onclick:stopPropagation="true" @onclick="() => OnRemoveModifier.InvokeAsync((item, mod))">
+                                            <i class="bi bi-x-circle-fill fs-6"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (associatedCredit != null)
+                    {
+                        <div class="px-3 py-2 d-flex justify-content-between align-items-center" style="background: rgba(240, 253, 244, 0.7); font-size: 0.75rem; font-weight: bold; color: #166534; border-top: 1px dotted rgba(134, 239, 172, 0.5);">
+                            <div class="d-flex align-items-center gap-2">
+                                <i class="bi bi-gift-fill text-success" style="font-size: 0.85rem;"></i>
+                                <span>@associatedCredit.Name.Replace("> ", "")</span>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-0.5 rounded-pill" style="font-weight: 800; font-size: 0.75rem;">@associatedCredit.Price.ToString("C")</span>
+                                <button class="btn btn-sm text-danger p-0 border-0 bg-transparent" @onclick:stopPropagation="true" @onclick="() => OnRemoveItem.InvokeAsync(associatedCredit)">
+                                    <i class="bi bi-dash-circle-fill"></i>
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        }
+    </div>
+
+    <div class="cart-footer">
+        <div class="grand-total-pill">
+            <span class="label-total">TOTAL DUE</span>
+            <span class="value-total">$@Subtotal.ToString("N2")</span>
+        </div>
+
+        <div class="checkout-btns-group" style="display: flex; gap: 8px;">
+            @if (IsBanquetTabOnlyMode)
+            {
+                <button class="btn-checkout bg-primary text-white border-0 shadow-sm @(CartItems.Count == 0 ? "disabled" : "")"
+                        disabled="@(CartItems.Count == 0)"
+                        style="flex: 1; padding: 0.5rem;"
+                        @onclick="OnChargeToTab">
+                    <i class="bi bi-journal-check d-block mb-1"></i> TAB
+                </button>
+            }
+            else
+            {
+                @if (!IsDartsModeActive)
+                {
+                    <button class="btn-redeem @(CartItems.Count == 0 ? "disabled" : "")"
+                            disabled="@(CartItems.Count == 0)"
+                            style="flex: 2;"
+                            @onclick="OnOpenRedeemOverlay">
+                        <i class="bi bi-ticket-perforated"></i> REDEEM TOKENS
+                    </button>
+                }
+                @if (ShowTabButton)
+                {
+                    <button class="btn-checkout bg-primary text-white border-0 shadow-sm @(CartItems.Count == 0 ? "disabled" : "")"
+                            disabled="@(CartItems.Count == 0)"
+                            style="flex: 1.5; padding: 0.5rem;"
+                            @onclick="OnChargeToTab">
+                        <i class="bi bi-journal-check d-block mb-1"></i> TAB
+                    </button>
+                }
+                <button class="btn-checkout @(CartItems.Count == 0 ? "disabled" : "")"
+                        disabled="@(CartItems.Count == 0)"
+                        style="flex: 2;"
+                        @onclick="OnCheckout">
+                    <i class="bi bi-wallet2 me-2"></i> PAY
+                </button>
+            }
+        </div>
+    </div>
+</aside>
+
+@code {
+    [Parameter, EditorRequired] public List<global::GFC.Pos.UI.Pages.PosTerminal.ProductItem> CartItems { get; set; } = new();
+    [Parameter] public global::GFC.Pos.UI.Pages.PosTerminal.ProductItem? SelectedCartItem { get; set; }
+    [Parameter] public decimal Subtotal { get; set; }
+    [Parameter] public bool IsDartsModeActive { get; set; }
+    [Parameter] public bool IsUpstairsModeActive { get; set; }
+    [Parameter] public bool EnableUpstairsPricingButton { get; set; }
+    [Parameter] public bool DynamicTokenMode { get; set; }
+    [Parameter] public bool IsBanquetTabOnlyMode { get; set; }
+    [Parameter] public bool ShowTabButton { get; set; }
+
+    [Parameter] public EventCallback OnToggleUpstairsMode { get; set; }
+    [Parameter] public EventCallback OnClearCart { get; set; }
+    [Parameter] public EventCallback<global::GFC.Pos.UI.Pages.PosTerminal.ProductItem> OnSelectCartItem { get; set; }
+    [Parameter] public EventCallback<global::GFC.Pos.UI.Pages.PosTerminal.ProductItem> OnQuickComp { get; set; }
+    [Parameter] public EventCallback<global::GFC.Pos.UI.Pages.PosTerminal.ProductItem> OnStartLongPress { get; set; }
+    [Parameter] public EventCallback OnCancelLongPress { get; set; }
+    [Parameter] public EventCallback<global::GFC.Pos.UI.Pages.PosTerminal.ProductItem> OnConvertToToken { get; set; }
+    [Parameter] public EventCallback<global::GFC.Pos.UI.Pages.PosTerminal.ProductItem> OnRemoveItem { get; set; }
+    [Parameter] public EventCallback<(global::GFC.Pos.UI.Pages.PosTerminal.ProductItem Item, global::GFC.Pos.UI.Pages.PosTerminal.ProductItem Mod)> OnRemoveModifier { get; set; }
+    [Parameter] public EventCallback OnChargeToTab { get; set; }
+    [Parameter] public EventCallback OnOpenRedeemOverlay { get; set; }
+    [Parameter] public EventCallback OnCheckout { get; set; }
+
+    /// <summary>Re-renders only the cart panel when items are added from the parent grid.</summary>
+    public void Refresh() => StateHasChanged();
+}

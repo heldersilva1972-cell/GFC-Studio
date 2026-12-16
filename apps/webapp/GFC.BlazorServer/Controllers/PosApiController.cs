@@ -688,8 +688,71 @@ public class PosApiController : ControllerBase
             if (ev == null) return NotFound($"Event with ID {request.Id} not found");
 
             ev.CurrentBalance += request.Amount;
-            await db.SaveChangesAsync();
-            return Ok();
+            try
+            {
+                await db.SaveChangesAsync();
+                return Ok();
+            }
+            catch (DbUpdateException dupEx) when (
+                (dupEx.InnerException?.Message ?? dupEx.Message).Contains("PK_PosSales", StringComparison.OrdinalIgnoreCase) ||
+                (dupEx.InnerException?.Message ?? dupEx.Message).Contains("PRIMARY KEY", StringComparison.OrdinalIgnoreCase) ||
+                (dupEx.InnerException?.Message ?? dupEx.Message).Contains("duplicate key", StringComparison.OrdinalIgnoreCase))
+            {
+                using var dbRetry = await _dbFactory.CreateDbContextAsync();
+                var racedSale = await dbRetry.PosSales.FirstOrDefaultAsync(s => s.Id == saleDto.Id);
+                if (racedSale == null) throw;
+
+                bool sameAsRaced =
+                    racedSale.IsVoided == saleDto.IsVoided &&
+                    racedSale.IsCorrection == saleDto.IsCorrection &&
+                    racedSale.TotalAmount == saleDto.TotalAmount &&
+                    racedSale.ItemsJson == saleDto.ItemsJson &&
+                    racedSale.PaymentType == saleDto.PaymentType;
+
+                if (sameAsRaced)
+                {
+                    _logger.LogInformation("POS Sale {Id} hit concurrent insert race and is already saved identically.", saleDto.Id);
+                    return Ok();
+                }
+
+                _logger.LogInformation("POS Sale {Id} hit concurrent insert race; applying update on existing row.", saleDto.Id);
+                if (saleDto.IsCorrection && string.IsNullOrEmpty(racedSale.OriginalItemsJson))
+                    racedSale.OriginalItemsJson = racedSale.ItemsJson;
+                if (saleDto.IsCorrection && saleDto.OriginalTotal == 0 && racedSale.TotalAmount > 0)
+                    racedSale.OriginalTotal = racedSale.TotalAmount;
+                else
+                    racedSale.OriginalTotal = saleDto.OriginalTotal;
+
+                if (!racedSale.IsVoided && racedSale.PaymentType == "TAB" && racedSale.ActiveEventId.HasValue)
+                {
+                    var oldEv = await dbRetry.ActiveEvents.FindAsync(racedSale.ActiveEventId.Value);
+                    if (oldEv != null) oldEv.CurrentBalance += racedSale.TotalAmount;
+                }
+
+                racedSale.Timestamp = saleDto.Timestamp;
+                racedSale.TerminalName = saleDto.TerminalName;
+                racedSale.BartenderName = saleDto.BartenderName;
+                racedSale.TotalAmount = saleDto.TotalAmount;
+                racedSale.PaymentType = saleDto.PaymentType;
+                racedSale.ItemsJson = saleDto.ItemsJson;
+                racedSale.IsSynced = true;
+                racedSale.AmountReceived = saleDto.AmountReceived;
+                racedSale.ChangeDue = saleDto.ChangeDue;
+                racedSale.IsVoided = saleDto.IsVoided;
+                racedSale.IsCorrection = saleDto.IsCorrection;
+                racedSale.OriginalSaleId = saleDto.OriginalSaleId ?? racedSale.Id;
+                racedSale.AdjustmentReason = saleDto.AdjustmentReason;
+                racedSale.ActiveEventId = validActiveEventId;
+
+                if (!saleDto.IsVoided && saleDto.PaymentType == "TAB" && validActiveEventId.HasValue)
+                {
+                    var newEv = await dbRetry.ActiveEvents.FindAsync(validActiveEventId.Value);
+                    if (newEv != null) newEv.CurrentBalance -= saleDto.TotalAmount;
+                }
+
+                await dbRetry.SaveChangesAsync();
+                return Ok();
+            }
         }
         catch (Exception ex)
         {
@@ -747,8 +810,71 @@ public class PosApiController : ControllerBase
                 }
             }
 
-            await db.SaveChangesAsync();
-            return Ok();
+            try
+            {
+                await db.SaveChangesAsync();
+                return Ok();
+            }
+            catch (DbUpdateException dupEx) when (
+                (dupEx.InnerException?.Message ?? dupEx.Message).Contains("PK_PosSales", StringComparison.OrdinalIgnoreCase) ||
+                (dupEx.InnerException?.Message ?? dupEx.Message).Contains("PRIMARY KEY", StringComparison.OrdinalIgnoreCase) ||
+                (dupEx.InnerException?.Message ?? dupEx.Message).Contains("duplicate key", StringComparison.OrdinalIgnoreCase))
+            {
+                using var dbRetry = await _dbFactory.CreateDbContextAsync();
+                var racedSale = await dbRetry.PosSales.FirstOrDefaultAsync(s => s.Id == saleDto.Id);
+                if (racedSale == null) throw;
+
+                bool sameAsRaced =
+                    racedSale.IsVoided == saleDto.IsVoided &&
+                    racedSale.IsCorrection == saleDto.IsCorrection &&
+                    racedSale.TotalAmount == saleDto.TotalAmount &&
+                    racedSale.ItemsJson == saleDto.ItemsJson &&
+                    racedSale.PaymentType == saleDto.PaymentType;
+
+                if (sameAsRaced)
+                {
+                    _logger.LogInformation("POS Sale {Id} hit concurrent insert race and is already saved identically.", saleDto.Id);
+                    return Ok();
+                }
+
+                _logger.LogInformation("POS Sale {Id} hit concurrent insert race; applying update on existing row.", saleDto.Id);
+                if (saleDto.IsCorrection && string.IsNullOrEmpty(racedSale.OriginalItemsJson))
+                    racedSale.OriginalItemsJson = racedSale.ItemsJson;
+                if (saleDto.IsCorrection && saleDto.OriginalTotal == 0 && racedSale.TotalAmount > 0)
+                    racedSale.OriginalTotal = racedSale.TotalAmount;
+                else
+                    racedSale.OriginalTotal = saleDto.OriginalTotal;
+
+                if (!racedSale.IsVoided && racedSale.PaymentType == "TAB" && racedSale.ActiveEventId.HasValue)
+                {
+                    var oldEv = await dbRetry.ActiveEvents.FindAsync(racedSale.ActiveEventId.Value);
+                    if (oldEv != null) oldEv.CurrentBalance += racedSale.TotalAmount;
+                }
+
+                racedSale.Timestamp = saleDto.Timestamp;
+                racedSale.TerminalName = saleDto.TerminalName;
+                racedSale.BartenderName = saleDto.BartenderName;
+                racedSale.TotalAmount = saleDto.TotalAmount;
+                racedSale.PaymentType = saleDto.PaymentType;
+                racedSale.ItemsJson = saleDto.ItemsJson;
+                racedSale.IsSynced = true;
+                racedSale.AmountReceived = saleDto.AmountReceived;
+                racedSale.ChangeDue = saleDto.ChangeDue;
+                racedSale.IsVoided = saleDto.IsVoided;
+                racedSale.IsCorrection = saleDto.IsCorrection;
+                racedSale.OriginalSaleId = saleDto.OriginalSaleId ?? racedSale.Id;
+                racedSale.AdjustmentReason = saleDto.AdjustmentReason;
+                racedSale.ActiveEventId = validActiveEventId;
+
+                if (!saleDto.IsVoided && saleDto.PaymentType == "TAB" && validActiveEventId.HasValue)
+                {
+                    var newEv = await dbRetry.ActiveEvents.FindAsync(validActiveEventId.Value);
+                    if (newEv != null) newEv.CurrentBalance -= saleDto.TotalAmount;
+                }
+
+                await dbRetry.SaveChangesAsync();
+                return Ok();
+            }
         }
         catch (Exception ex)
         {
@@ -770,8 +896,71 @@ public class PosApiController : ControllerBase
             }
             ev.Status = GFC.Core.Enums.EventTabStatus.Closed;
             ev.IsDeleted = false; // Preserved for audit review
-            await db.SaveChangesAsync();
-            return Ok();
+            try
+            {
+                await db.SaveChangesAsync();
+                return Ok();
+            }
+            catch (DbUpdateException dupEx) when (
+                (dupEx.InnerException?.Message ?? dupEx.Message).Contains("PK_PosSales", StringComparison.OrdinalIgnoreCase) ||
+                (dupEx.InnerException?.Message ?? dupEx.Message).Contains("PRIMARY KEY", StringComparison.OrdinalIgnoreCase) ||
+                (dupEx.InnerException?.Message ?? dupEx.Message).Contains("duplicate key", StringComparison.OrdinalIgnoreCase))
+            {
+                using var dbRetry = await _dbFactory.CreateDbContextAsync();
+                var racedSale = await dbRetry.PosSales.FirstOrDefaultAsync(s => s.Id == saleDto.Id);
+                if (racedSale == null) throw;
+
+                bool sameAsRaced =
+                    racedSale.IsVoided == saleDto.IsVoided &&
+                    racedSale.IsCorrection == saleDto.IsCorrection &&
+                    racedSale.TotalAmount == saleDto.TotalAmount &&
+                    racedSale.ItemsJson == saleDto.ItemsJson &&
+                    racedSale.PaymentType == saleDto.PaymentType;
+
+                if (sameAsRaced)
+                {
+                    _logger.LogInformation("POS Sale {Id} hit concurrent insert race and is already saved identically.", saleDto.Id);
+                    return Ok();
+                }
+
+                _logger.LogInformation("POS Sale {Id} hit concurrent insert race; applying update on existing row.", saleDto.Id);
+                if (saleDto.IsCorrection && string.IsNullOrEmpty(racedSale.OriginalItemsJson))
+                    racedSale.OriginalItemsJson = racedSale.ItemsJson;
+                if (saleDto.IsCorrection && saleDto.OriginalTotal == 0 && racedSale.TotalAmount > 0)
+                    racedSale.OriginalTotal = racedSale.TotalAmount;
+                else
+                    racedSale.OriginalTotal = saleDto.OriginalTotal;
+
+                if (!racedSale.IsVoided && racedSale.PaymentType == "TAB" && racedSale.ActiveEventId.HasValue)
+                {
+                    var oldEv = await dbRetry.ActiveEvents.FindAsync(racedSale.ActiveEventId.Value);
+                    if (oldEv != null) oldEv.CurrentBalance += racedSale.TotalAmount;
+                }
+
+                racedSale.Timestamp = saleDto.Timestamp;
+                racedSale.TerminalName = saleDto.TerminalName;
+                racedSale.BartenderName = saleDto.BartenderName;
+                racedSale.TotalAmount = saleDto.TotalAmount;
+                racedSale.PaymentType = saleDto.PaymentType;
+                racedSale.ItemsJson = saleDto.ItemsJson;
+                racedSale.IsSynced = true;
+                racedSale.AmountReceived = saleDto.AmountReceived;
+                racedSale.ChangeDue = saleDto.ChangeDue;
+                racedSale.IsVoided = saleDto.IsVoided;
+                racedSale.IsCorrection = saleDto.IsCorrection;
+                racedSale.OriginalSaleId = saleDto.OriginalSaleId ?? racedSale.Id;
+                racedSale.AdjustmentReason = saleDto.AdjustmentReason;
+                racedSale.ActiveEventId = validActiveEventId;
+
+                if (!saleDto.IsVoided && saleDto.PaymentType == "TAB" && validActiveEventId.HasValue)
+                {
+                    var newEv = await dbRetry.ActiveEvents.FindAsync(validActiveEventId.Value);
+                    if (newEv != null) newEv.CurrentBalance -= saleDto.TotalAmount;
+                }
+
+                await dbRetry.SaveChangesAsync();
+                return Ok();
+            }
         }
         catch (Exception ex)
         {
@@ -799,8 +988,71 @@ public class PosApiController : ControllerBase
             ev.DonatedBeerSoldCount = 0;
             ev.CurrentBalance = 0;
 
-            await db.SaveChangesAsync();
-            return Ok();
+            try
+            {
+                await db.SaveChangesAsync();
+                return Ok();
+            }
+            catch (DbUpdateException dupEx) when (
+                (dupEx.InnerException?.Message ?? dupEx.Message).Contains("PK_PosSales", StringComparison.OrdinalIgnoreCase) ||
+                (dupEx.InnerException?.Message ?? dupEx.Message).Contains("PRIMARY KEY", StringComparison.OrdinalIgnoreCase) ||
+                (dupEx.InnerException?.Message ?? dupEx.Message).Contains("duplicate key", StringComparison.OrdinalIgnoreCase))
+            {
+                using var dbRetry = await _dbFactory.CreateDbContextAsync();
+                var racedSale = await dbRetry.PosSales.FirstOrDefaultAsync(s => s.Id == saleDto.Id);
+                if (racedSale == null) throw;
+
+                bool sameAsRaced =
+                    racedSale.IsVoided == saleDto.IsVoided &&
+                    racedSale.IsCorrection == saleDto.IsCorrection &&
+                    racedSale.TotalAmount == saleDto.TotalAmount &&
+                    racedSale.ItemsJson == saleDto.ItemsJson &&
+                    racedSale.PaymentType == saleDto.PaymentType;
+
+                if (sameAsRaced)
+                {
+                    _logger.LogInformation("POS Sale {Id} hit concurrent insert race and is already saved identically.", saleDto.Id);
+                    return Ok();
+                }
+
+                _logger.LogInformation("POS Sale {Id} hit concurrent insert race; applying update on existing row.", saleDto.Id);
+                if (saleDto.IsCorrection && string.IsNullOrEmpty(racedSale.OriginalItemsJson))
+                    racedSale.OriginalItemsJson = racedSale.ItemsJson;
+                if (saleDto.IsCorrection && saleDto.OriginalTotal == 0 && racedSale.TotalAmount > 0)
+                    racedSale.OriginalTotal = racedSale.TotalAmount;
+                else
+                    racedSale.OriginalTotal = saleDto.OriginalTotal;
+
+                if (!racedSale.IsVoided && racedSale.PaymentType == "TAB" && racedSale.ActiveEventId.HasValue)
+                {
+                    var oldEv = await dbRetry.ActiveEvents.FindAsync(racedSale.ActiveEventId.Value);
+                    if (oldEv != null) oldEv.CurrentBalance += racedSale.TotalAmount;
+                }
+
+                racedSale.Timestamp = saleDto.Timestamp;
+                racedSale.TerminalName = saleDto.TerminalName;
+                racedSale.BartenderName = saleDto.BartenderName;
+                racedSale.TotalAmount = saleDto.TotalAmount;
+                racedSale.PaymentType = saleDto.PaymentType;
+                racedSale.ItemsJson = saleDto.ItemsJson;
+                racedSale.IsSynced = true;
+                racedSale.AmountReceived = saleDto.AmountReceived;
+                racedSale.ChangeDue = saleDto.ChangeDue;
+                racedSale.IsVoided = saleDto.IsVoided;
+                racedSale.IsCorrection = saleDto.IsCorrection;
+                racedSale.OriginalSaleId = saleDto.OriginalSaleId ?? racedSale.Id;
+                racedSale.AdjustmentReason = saleDto.AdjustmentReason;
+                racedSale.ActiveEventId = validActiveEventId;
+
+                if (!saleDto.IsVoided && saleDto.PaymentType == "TAB" && validActiveEventId.HasValue)
+                {
+                    var newEv = await dbRetry.ActiveEvents.FindAsync(validActiveEventId.Value);
+                    if (newEv != null) newEv.CurrentBalance -= saleDto.TotalAmount;
+                }
+
+                await dbRetry.SaveChangesAsync();
+                return Ok();
+            }
         }
         catch (Exception ex)
         {
@@ -1101,8 +1353,71 @@ public class PosApiController : ControllerBase
                 }
             }
 
-            await db.SaveChangesAsync();
-            return Ok();
+            try
+            {
+                await db.SaveChangesAsync();
+                return Ok();
+            }
+            catch (DbUpdateException dupEx) when (
+                (dupEx.InnerException?.Message ?? dupEx.Message).Contains("PK_PosSales", StringComparison.OrdinalIgnoreCase) ||
+                (dupEx.InnerException?.Message ?? dupEx.Message).Contains("PRIMARY KEY", StringComparison.OrdinalIgnoreCase) ||
+                (dupEx.InnerException?.Message ?? dupEx.Message).Contains("duplicate key", StringComparison.OrdinalIgnoreCase))
+            {
+                using var dbRetry = await _dbFactory.CreateDbContextAsync();
+                var racedSale = await dbRetry.PosSales.FirstOrDefaultAsync(s => s.Id == saleDto.Id);
+                if (racedSale == null) throw;
+
+                bool sameAsRaced =
+                    racedSale.IsVoided == saleDto.IsVoided &&
+                    racedSale.IsCorrection == saleDto.IsCorrection &&
+                    racedSale.TotalAmount == saleDto.TotalAmount &&
+                    racedSale.ItemsJson == saleDto.ItemsJson &&
+                    racedSale.PaymentType == saleDto.PaymentType;
+
+                if (sameAsRaced)
+                {
+                    _logger.LogInformation("POS Sale {Id} hit concurrent insert race and is already saved identically.", saleDto.Id);
+                    return Ok();
+                }
+
+                _logger.LogInformation("POS Sale {Id} hit concurrent insert race; applying update on existing row.", saleDto.Id);
+                if (saleDto.IsCorrection && string.IsNullOrEmpty(racedSale.OriginalItemsJson))
+                    racedSale.OriginalItemsJson = racedSale.ItemsJson;
+                if (saleDto.IsCorrection && saleDto.OriginalTotal == 0 && racedSale.TotalAmount > 0)
+                    racedSale.OriginalTotal = racedSale.TotalAmount;
+                else
+                    racedSale.OriginalTotal = saleDto.OriginalTotal;
+
+                if (!racedSale.IsVoided && racedSale.PaymentType == "TAB" && racedSale.ActiveEventId.HasValue)
+                {
+                    var oldEv = await dbRetry.ActiveEvents.FindAsync(racedSale.ActiveEventId.Value);
+                    if (oldEv != null) oldEv.CurrentBalance += racedSale.TotalAmount;
+                }
+
+                racedSale.Timestamp = saleDto.Timestamp;
+                racedSale.TerminalName = saleDto.TerminalName;
+                racedSale.BartenderName = saleDto.BartenderName;
+                racedSale.TotalAmount = saleDto.TotalAmount;
+                racedSale.PaymentType = saleDto.PaymentType;
+                racedSale.ItemsJson = saleDto.ItemsJson;
+                racedSale.IsSynced = true;
+                racedSale.AmountReceived = saleDto.AmountReceived;
+                racedSale.ChangeDue = saleDto.ChangeDue;
+                racedSale.IsVoided = saleDto.IsVoided;
+                racedSale.IsCorrection = saleDto.IsCorrection;
+                racedSale.OriginalSaleId = saleDto.OriginalSaleId ?? racedSale.Id;
+                racedSale.AdjustmentReason = saleDto.AdjustmentReason;
+                racedSale.ActiveEventId = validActiveEventId;
+
+                if (!saleDto.IsVoided && saleDto.PaymentType == "TAB" && validActiveEventId.HasValue)
+                {
+                    var newEv = await dbRetry.ActiveEvents.FindAsync(validActiveEventId.Value);
+                    if (newEv != null) newEv.CurrentBalance -= saleDto.TotalAmount;
+                }
+
+                await dbRetry.SaveChangesAsync();
+                return Ok();
+            }
         }
         catch (Exception ex)
         {
@@ -1278,8 +1593,71 @@ public class PosApiController : ControllerBase
                 }
             }
 
-            await db.SaveChangesAsync();
-            return Ok();
+            try
+            {
+                await db.SaveChangesAsync();
+                return Ok();
+            }
+            catch (DbUpdateException dupEx) when (
+                (dupEx.InnerException?.Message ?? dupEx.Message).Contains("PK_PosSales", StringComparison.OrdinalIgnoreCase) ||
+                (dupEx.InnerException?.Message ?? dupEx.Message).Contains("PRIMARY KEY", StringComparison.OrdinalIgnoreCase) ||
+                (dupEx.InnerException?.Message ?? dupEx.Message).Contains("duplicate key", StringComparison.OrdinalIgnoreCase))
+            {
+                using var dbRetry = await _dbFactory.CreateDbContextAsync();
+                var racedSale = await dbRetry.PosSales.FirstOrDefaultAsync(s => s.Id == saleDto.Id);
+                if (racedSale == null) throw;
+
+                bool sameAsRaced =
+                    racedSale.IsVoided == saleDto.IsVoided &&
+                    racedSale.IsCorrection == saleDto.IsCorrection &&
+                    racedSale.TotalAmount == saleDto.TotalAmount &&
+                    racedSale.ItemsJson == saleDto.ItemsJson &&
+                    racedSale.PaymentType == saleDto.PaymentType;
+
+                if (sameAsRaced)
+                {
+                    _logger.LogInformation("POS Sale {Id} hit concurrent insert race and is already saved identically.", saleDto.Id);
+                    return Ok();
+                }
+
+                _logger.LogInformation("POS Sale {Id} hit concurrent insert race; applying update on existing row.", saleDto.Id);
+                if (saleDto.IsCorrection && string.IsNullOrEmpty(racedSale.OriginalItemsJson))
+                    racedSale.OriginalItemsJson = racedSale.ItemsJson;
+                if (saleDto.IsCorrection && saleDto.OriginalTotal == 0 && racedSale.TotalAmount > 0)
+                    racedSale.OriginalTotal = racedSale.TotalAmount;
+                else
+                    racedSale.OriginalTotal = saleDto.OriginalTotal;
+
+                if (!racedSale.IsVoided && racedSale.PaymentType == "TAB" && racedSale.ActiveEventId.HasValue)
+                {
+                    var oldEv = await dbRetry.ActiveEvents.FindAsync(racedSale.ActiveEventId.Value);
+                    if (oldEv != null) oldEv.CurrentBalance += racedSale.TotalAmount;
+                }
+
+                racedSale.Timestamp = saleDto.Timestamp;
+                racedSale.TerminalName = saleDto.TerminalName;
+                racedSale.BartenderName = saleDto.BartenderName;
+                racedSale.TotalAmount = saleDto.TotalAmount;
+                racedSale.PaymentType = saleDto.PaymentType;
+                racedSale.ItemsJson = saleDto.ItemsJson;
+                racedSale.IsSynced = true;
+                racedSale.AmountReceived = saleDto.AmountReceived;
+                racedSale.ChangeDue = saleDto.ChangeDue;
+                racedSale.IsVoided = saleDto.IsVoided;
+                racedSale.IsCorrection = saleDto.IsCorrection;
+                racedSale.OriginalSaleId = saleDto.OriginalSaleId ?? racedSale.Id;
+                racedSale.AdjustmentReason = saleDto.AdjustmentReason;
+                racedSale.ActiveEventId = validActiveEventId;
+
+                if (!saleDto.IsVoided && saleDto.PaymentType == "TAB" && validActiveEventId.HasValue)
+                {
+                    var newEv = await dbRetry.ActiveEvents.FindAsync(validActiveEventId.Value);
+                    if (newEv != null) newEv.CurrentBalance -= saleDto.TotalAmount;
+                }
+
+                await dbRetry.SaveChangesAsync();
+                return Ok();
+            }
         }
         catch (Exception ex)
         {
