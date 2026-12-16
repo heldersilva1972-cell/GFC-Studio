@@ -125,7 +125,7 @@ public class PosTerminalService : IPosTerminalService, IDisposable
                     await _js.InvokeVoidAsync("localStorage.setItem", "gfc_event_types_cache", JsonSerializer.Serialize(cachedTypes));
                 }
             }
-            var vaultItems = await _js.InvokeAsync<JsonElement>("window.gfcGetAllAsync");
+            var vaultItems = await _js.InvokeAsync<JsonElement>("window.gfcGetByPrefixAsync", ShiftLogPrefix);
             if (vaultItems.ValueKind == JsonValueKind.Array)
             {
                 foreach (var item in vaultItems.EnumerateArray())
@@ -1182,7 +1182,7 @@ public class PosTerminalService : IPosTerminalService, IDisposable
         }
 
         try {
-            var vaultItems = await _js.InvokeAsync<JsonElement>("window.gfcGetAllAsync");
+            var vaultItems = await _js.InvokeAsync<JsonElement>("window.gfcGetByPrefixAsync", "gfc_pos_vault_");
             Console.WriteLine($"[SYNC] Vault items retrieved. Kind: {vaultItems.ValueKind}");
             
             if (vaultItems.ValueKind != JsonValueKind.Array) 
@@ -1947,13 +1947,12 @@ public class PosTerminalService : IPosTerminalService, IDisposable
     public async Task<int> GetTotalPendingAsync()
     {
         try {
-            var vaultItems = await _js.InvokeAsync<JsonElement>("window.gfcGetAllAsync");
+            var keys = await _js.InvokeAsync<List<string>>("window.gfcGetKeysByPrefixAsync", "gfc_pos_vault_");
             int sales = 0;
             int z = 0;
 
-            if (vaultItems.ValueKind == JsonValueKind.Array) {
-                foreach (var item in vaultItems.EnumerateArray()) {
-                    var key = item.GetProperty("key").GetString();
+            if (keys != null) {
+                foreach (var key in keys) {
                     if (key == null) continue;
                     if (key.StartsWith(VaultPrefixSales)) sales++;
                     if (key.StartsWith(VaultPrefixZ)) z++;

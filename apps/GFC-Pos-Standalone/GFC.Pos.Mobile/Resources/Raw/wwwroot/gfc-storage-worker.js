@@ -95,6 +95,66 @@ self.onmessage = async (e) => {
             break;
         }
 
+        case "getByPrefix": {
+            const tx = db.transaction(STORE_NAME, "readonly");
+            const store = tx.objectStore(STORE_NAME);
+            const items = [];
+            const range = typeof key === "string" && key.length > 0
+                ? IDBKeyRange.bound(key, key + "\uffff")
+                : null;
+            const request = store.openCursor(range);
+            request.onsuccess = (e) => {
+                const cursor = e.target.result;
+                if (cursor) {
+                    try {
+                        let parsedData = cursor.value;
+                        if (typeof cursor.value === "string") {
+                            try {
+                                parsedData = JSON.parse(cursor.value);
+                            } catch {
+                                parsedData = cursor.value;
+                            }
+                        }
+                        items.push({ key: cursor.key, data: parsedData });
+                    } catch (itemErr) {
+                        console.warn("[GFC POS WORKER] Failed to parse item", cursor.key, itemErr);
+                    }
+                    cursor.continue();
+                } else {
+                    self.postMessage({ action: "getByPrefix_result", key, value: items });
+                }
+            };
+            request.onerror = (e) => {
+                console.error("[GFC POS WORKER] getByPrefix cursor error:", e.target.error);
+                self.postMessage({ action: "getByPrefix_result", key, value: items });
+            };
+            break;
+        }
+
+        case "getKeysByPrefix": {
+            const tx = db.transaction(STORE_NAME, "readonly");
+            const store = tx.objectStore(STORE_NAME);
+            const keys = [];
+            const range = typeof key === "string" && key.length > 0
+                ? IDBKeyRange.bound(key, key + "\uffff")
+                : null;
+            const request = store.openKeyCursor(range);
+            request.onsuccess = (e) => {
+                const cursor = e.target.result;
+                if (cursor) {
+                    keys.push(cursor.key);
+                    cursor.continue();
+                } else {
+                    self.postMessage({ action: "getKeysByPrefix_result", key, value: keys });
+                }
+            };
+            request.onerror = (e) => {
+                console.error("[GFC POS WORKER] getKeysByPrefix cursor error:", e.target.error);
+                self.postMessage({ action: "getKeysByPrefix_result", key, value: keys });
+            };
+            break;
+        }
+
         case "clearPrefix": {
             const tx = db.transaction(STORE_NAME, "readwrite");
             const store = tx.objectStore(STORE_NAME);
