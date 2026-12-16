@@ -10375,6 +10375,21 @@
                                             Last Updated: <strong class="text-success">@updateTime.Value.ToLocalTime().ToString("MMM dd, yyyy h:mm tt")</strong>
                                         </div>
                                     }
+                                    var posUpdate = GetPosUpdateStatus(selectedTelem?.AppVersion ?? selectedDbTerm?.AppVersion);
+                                    if (posUpdate.IsUpdateAvailable)
+                                    {
+                                        <div class="mt-2 p-2 rounded-3" style="background: #fffbeb; border: 1px solid #fcd34d;">
+                                            <div class="fw-bold" style="font-size: 0.72rem; color: #92400e;">
+                                                <i class="bi bi-cloud-arrow-down-fill me-1"></i>Update Available: v@(posUpdate.AvailableRevision)
+                                            </div>
+                                            @if (posUpdate.AvailableSince.HasValue)
+                                            {
+                                                <div style="font-size: 0.68rem; color: #78350f;">
+                                                    Available since: <strong>@posUpdate.AvailableSince.Value.ToString("MMM dd, yyyy h:mm tt")</strong>
+                                                </div>
+                                            }
+                                        </div>
+                                    }
                                 }
                             </div>
                         </div>
@@ -15546,6 +15561,42 @@
     private bool _showTerminalDiagnosticsModal = false;
     private string? _selectedDiagnosticsTerminal = null;
     private string? _remoteCommandFeedback = null;
+
+    private (bool IsUpdateAvailable, string AvailableRevision, DateTime? AvailableSince) GetPosUpdateStatus(string? currentVersion)
+    {
+        try
+        {
+            var full = VersionService.GetPosVersion();
+            var idx = full.LastIndexOf("Revision ", StringComparison.OrdinalIgnoreCase);
+            var latestRev = (idx >= 0 ? full.Substring(idx + 9) : full).Trim().TrimStart('v', 'V');
+            var currRev = (currentVersion ?? "").Trim().TrimStart('v', 'V');
+            if (string.IsNullOrWhiteSpace(latestRev) || string.IsNullOrWhiteSpace(currRev))
+                return (false, latestRev, null);
+
+            var latestParts = latestRev.Split('.').Select(p => int.TryParse(p, out var n) ? n : 0).ToArray();
+            var currParts = currRev.Split('.').Select(p => int.TryParse(p, out var n) ? n : 0).ToArray();
+            bool isNewer = false;
+            for (int i = 0; i < Math.Max(latestParts.Length, currParts.Length); i++)
+            {
+                int l = i < latestParts.Length ? latestParts[i] : 0;
+                int c = i < currParts.Length ? currParts[i] : 0;
+                if (l > c) { isNewer = true; break; }
+                if (l < c) { isNewer = false; break; }
+            }
+
+            if (!isNewer) return (false, latestRev, null);
+
+            const string apkPath = @"C:\inetpub\wwwroot\GFCPOS\Download\com.gfc.pos.mobile-Signed.apk";
+            DateTime? availableSince = global::System.IO.File.Exists(apkPath)
+                ? global::System.IO.File.GetLastWriteTime(apkPath)
+                : null;
+            return (true, latestRev, availableSince);
+        }
+        catch
+        {
+            return (false, "", null);
+        }
+    }
 
     private void OpenDiagnosticsHistoryModal(string? terminalName = null)
     {
