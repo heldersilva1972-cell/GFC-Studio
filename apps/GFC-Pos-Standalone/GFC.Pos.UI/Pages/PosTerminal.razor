@@ -3986,6 +3986,46 @@
                                             </span>
                                         </label>
                                     </div>
+                                    @if (_autoDartsOnThursday)
+                                    {
+                                        <div class="d-flex flex-wrap align-items-center gap-3 mt-3">
+                                            <div>
+                                                <label class="settings-label mb-1" style="font-size: 0.75rem;">Season Start Month</label>
+                                                <select class="form-select form-select-sm fw-bold" style="width: auto;" value="@_autoDartsStartMonth" @onchange="OnAutoDartsStartMonthChanged">
+                                                    <option value="1">January</option>
+                                                    <option value="2">February</option>
+                                                    <option value="3">March</option>
+                                                    <option value="4">April</option>
+                                                    <option value="5">May</option>
+                                                    <option value="6">June</option>
+                                                    <option value="7">July</option>
+                                                    <option value="8">August</option>
+                                                    <option value="9">September</option>
+                                                    <option value="10">October</option>
+                                                    <option value="11">November</option>
+                                                    <option value="12">December</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label class="settings-label mb-1" style="font-size: 0.75rem;">Season End Month</label>
+                                                <select class="form-select form-select-sm fw-bold" style="width: auto;" value="@_autoDartsEndMonth" @onchange="OnAutoDartsEndMonthChanged">
+                                                    <option value="1">January</option>
+                                                    <option value="2">February</option>
+                                                    <option value="3">March</option>
+                                                    <option value="4">April</option>
+                                                    <option value="5">May</option>
+                                                    <option value="6">June</option>
+                                                    <option value="7">July</option>
+                                                    <option value="8">August</option>
+                                                    <option value="9">September</option>
+                                                    <option value="10">October</option>
+                                                    <option value="11">November</option>
+                                                    <option value="12">December</option>
+                                                </select>
+                                            </div>
+                                            <div class="text-muted small" style="max-width: 260px; line-height: 1.3;">Auto Darts only appears on Thursdays within this range (repeats every year). Manual enable in the Options menu still works anytime.</div>
+                                        </div>
+                                    }
                                 </div>
                                 
                                 <hr class="settings-divider" />
@@ -7941,6 +7981,15 @@
     private bool _dartsDismissedToday = false;
     private bool _forceDartsToday = false;
     private bool _autoDartsOnThursday = true;
+    private int _autoDartsStartMonth = 1;
+    private int _autoDartsEndMonth = 12;
+    private bool IsMonthInDartsSeason(int month)
+    {
+        // Supports wrap-around seasons (e.g. Sep -> May)
+        return _autoDartsStartMonth <= _autoDartsEndMonth
+            ? month >= _autoDartsStartMonth && month <= _autoDartsEndMonth
+            : month >= _autoDartsStartMonth || month <= _autoDartsEndMonth;
+    }
     private int _activeDartsTeamCount = 1;
     private int _activeDartsAwayTeamCount = 1;
     private string? _currentDartsTeamName = null;
@@ -7952,7 +8001,7 @@
         {
             if (_dartsDismissedToday) return false;
             var now = DateTime.Now;
-            bool isThursdayAfter5 = _autoDartsOnThursday && now.DayOfWeek == DayOfWeek.Thursday && now.Hour >= 17;
+            bool isThursdayAfter5 = _autoDartsOnThursday && now.DayOfWeek == DayOfWeek.Thursday && now.Hour >= 17 && IsMonthInDartsSeason(now.Month);
             bool isTrainingForce = forceTrainingMode && forceDartsOptionInTraining;
             return _forceDartsToday || isThursdayAfter5 || isTrainingForce;
         }
@@ -8333,115 +8382,6 @@
     private int[] _reelDigits = Array.Empty<int>();
     private int[] _reelOffsets = Array.Empty<int>();
     private string[] _reelClasses = Array.Empty<string>();
-    private double[] _reelDurations = Array.Empty<double>();
-    private string _previousDrawName = "";
-    private string _previousDrawTime = "";
-    private bool _previousDrawEligible = false;
-
-    private string _lookupMode = "ID"; // "ID" or "NAME"
-    private string _selectedAlphaLetter = "";
-    private List<MemberDrawPoolItemDto> _allMembers = new();
-    private List<MemberDrawPoolItemDto> _alphaMatches = new();
-    private HashSet<char> _activeAlphaLetters = new();
-
-    private void SetLookupMode(string mode)
-    {
-        _lookupMode = mode;
-        _selectedAlphaLetter = "";
-        _alphaMatches.Clear();
-    }
-
-    private void SelectAlphaLetter(string letter)
-    {
-        _selectedAlphaLetter = letter;
-        if (string.IsNullOrEmpty(letter))
-        {
-            _alphaMatches = new();
-        }
-        else
-        {
-            _alphaMatches = _allMembers
-                .Where(m => (!string.IsNullOrEmpty(m.LastName) && m.LastName.StartsWith(letter, StringComparison.OrdinalIgnoreCase))
-                         || (string.IsNullOrEmpty(m.LastName) && !string.IsNullOrEmpty(m.FirstName) && m.FirstName.StartsWith(letter, StringComparison.OrdinalIgnoreCase)))
-                .OrderBy(m => m.LastName)
-                .ThenBy(m => m.FirstName)
-                .ToList();
-        }
-    }
-
-    private async Task ValidateAndSelectMember(int memberId)
-    {
-        _drawManualInput = memberId.ToString();
-        _lookupMode = "ID";
-        _drawResult = null;
-        _drawError = "";
-        StateHasChanged();
-        await ValidateManualMemberId();
-    }
-
-    private bool showBanquetsModal = false;
-
-    private bool showPayoutModal = false;
-    private decimal _payoutAmount = 0;
-    private string _payoutInputString = "";
-    private string _selectedPayoutCategory = "";
-    private List<string> _payoutCategories = new();
-    private bool _showMissingCategoryModal = false;
-    private bool _printPayoutVoucher = true;
-
-    // DART NIGHT PIZZA PAYOUT STATE
-    private bool showPizzaPayoutModal = false;
-    private decimal _dartPizzaPayoutAmount = 45.00m;
-    private bool _enableDartPizzaPayout = true;
-    private bool _isEditingPizzaAmount = false;
-    private string _customPizzaAmountString = "";
-    private decimal _customPizzaAmount = 0;
-    private PosSaleDto? _existingPizzaPayoutSale = null;
-
-    private void OpenPizzaPayoutModal()
-    {
-        _existingPizzaPayoutSale = _todayDartsSales.FirstOrDefault(s => s.PaymentType == "PAYOUT" && s.ItemsJson.Contains("DART PIZZA"));
-        _isEditingPizzaAmount = false;
-        _customPizzaAmountString = "";
-        _customPizzaAmount = 0;
-        showPizzaPayoutModal = true;
-        StateHasChanged();
-    }
-
-    private void PromptEditClaimedPizzaPayout(PosSaleDto sale)
-    {
-        _existingPizzaPayoutSale = sale;
-        _isEditingPizzaAmount = false;
-        _customPizzaAmountString = sale.TotalAmount.ToString("0.00");
-        _customPizzaAmount = sale.TotalAmount;
-        _showDartsTeamModal = false;
-        showPizzaPayoutModal = true;
-        StateHasChanged();
-    }
-
-    private void StartEditPizzaAmount()
-    {
-        _isEditingPizzaAmount = true;
-        var baseAmt = _existingPizzaPayoutSale != null ? _existingPizzaPayoutSale.TotalAmount : _dartPizzaPayoutAmount;
-        _customPizzaAmountString = baseAmt.ToString("0.00");
-        _customPizzaAmount = baseAmt;
-        StateHasChanged();
-    }
-
-    private void PizzaKeypadPress(string key)
-    {
-        if (key == "DEL")
-        {
-            if (_customPizzaAmountString.Length > 0)
-                _customPizzaAmountString = _customPizzaAmountString.Substring(0, _customPizzaAmountString.Length - 1);
-        }
-        else if (key == ".")
-        {
-            if (!_customPizzaAmountString.Contains("."))
-            {
-                if (string.IsNullOrEmpty(_customPizzaAmountString))
-                    _customPizzaAmountString = "0.";
-                else
                     _customPizzaAmountString += ".";
             }
         }
@@ -8812,6 +8752,11 @@
         
         var autoDartsStored = await JSRuntime.InvokeAsync<string>("localStorage.getItem", "gfc_pos_auto_darts_on_thursday");
         if (!string.IsNullOrEmpty(autoDartsStored)) _autoDartsOnThursday = bool.Parse(autoDartsStored);
+
+        var dartsStartStored = await JSRuntime.InvokeAsync<string>("localStorage.getItem", "gfc_pos_auto_darts_start_month");
+        if (int.TryParse(dartsStartStored, out var dsm) && dsm >= 1 && dsm <= 12) _autoDartsStartMonth = dsm;
+        var dartsEndStored = await JSRuntime.InvokeAsync<string>("localStorage.getItem", "gfc_pos_auto_darts_end_month");
+        if (int.TryParse(dartsEndStored, out var dem) && dem >= 1 && dem <= 12) _autoDartsEndMonth = dem;
 
         var dartsStored = await JSRuntime.InvokeAsync<string>("localStorage.getItem", "gfc_pos_darts_in_training");
         if (!string.IsNullOrEmpty(dartsStored)) forceDartsOptionInTraining = bool.Parse(dartsStored);
@@ -12905,6 +12850,8 @@
     private async Task ToggleDartsOptionInTraining(object? val) { if (val is bool isChecked) { forceDartsOptionInTraining = isChecked; await JSRuntime.InvokeVoidAsync("localStorage.setItem", "gfc_pos_darts_in_training", forceDartsOptionInTraining.ToString().ToLower()); StateHasChanged(); } }
     private async Task TogglePrintPayoutVoucher(object? val) { if (val is bool isChecked) { _printPayoutVoucher = isChecked; await JSRuntime.InvokeVoidAsync("localStorage.setItem", "gfc_pos_print_payout_voucher", _printPayoutVoucher.ToString().ToLower()); } }
     private async Task ToggleAutoDartsOnThursday(object? val) { if (val is bool isChecked) { _autoDartsOnThursday = isChecked; await JSRuntime.InvokeVoidAsync("localStorage.setItem", "gfc_pos_auto_darts_on_thursday", _autoDartsOnThursday.ToString().ToLower()); StateHasChanged(); } }
+    private async Task OnAutoDartsStartMonthChanged(ChangeEventArgs e) { if (int.TryParse(e.Value?.ToString(), out var m) && m >= 1 && m <= 12) { _autoDartsStartMonth = m; await JSRuntime.InvokeVoidAsync("localStorage.setItem", "gfc_pos_auto_darts_start_month", m.ToString()); StateHasChanged(); } }
+    private async Task OnAutoDartsEndMonthChanged(ChangeEventArgs e) { if (int.TryParse(e.Value?.ToString(), out var m) && m >= 1 && m <= 12) { _autoDartsEndMonth = m; await JSRuntime.InvokeVoidAsync("localStorage.setItem", "gfc_pos_auto_darts_end_month", m.ToString()); StateHasChanged(); } }
     private async Task ToggleCaptureHours(object? val) { if (val is bool isChecked) { _captureHoursOnCloseout = isChecked; await JSRuntime.InvokeVoidAsync("localStorage.setItem", "gfc_pos_capture_hours", _captureHoursOnCloseout.ToString().ToLower()); StateHasChanged(); } }
     
     private async Task OnDartsTeamCountChanged(ChangeEventArgs e)
