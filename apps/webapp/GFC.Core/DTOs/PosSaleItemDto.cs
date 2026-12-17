@@ -12,4 +12,5 @@ public class PosSaleItemDto
     public decimal OriginalPrice { get; set; }
     public bool IsUpstairsPrice { get; set; }
     public decimal? BaseMemberPrice { get; set; }
+    public bool IsMensChristmasDiscount { get; set; }
 }

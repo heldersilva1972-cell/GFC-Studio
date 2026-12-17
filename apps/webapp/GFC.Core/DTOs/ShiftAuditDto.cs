@@ -20,6 +20,8 @@ public class ShiftAuditDto
     public decimal BirthdayCompsValue { get; set; }
     public int GeneralCompsCount { get; set; }
     public decimal GeneralCompsValue { get; set; }
+    public int MensChristmasDiscountsCount { get; set; }
+    public decimal MensChristmasDiscountsValue { get; set; }
 }
 
 public class BanquetShiftReportDto

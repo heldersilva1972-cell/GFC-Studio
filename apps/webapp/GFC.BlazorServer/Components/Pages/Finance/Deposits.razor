@@ -1,0 +1,1270 @@
+@page "/finance/deposits"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using GFC.BlazorServer.Data
+@using GFC.BlazorServer.Data.Entities
+@using GFC.BlazorServer.Services
+@using GFC.Core.Models
+@using GFC.Core.Models.Finance
+@using global::System.Globalization
+@inject IDbContextFactory<GfcDbContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IJSRuntime JSRuntime
+@attribute [Authorize]
+
+<PageTitle>Deposits | GFC Finance</PageTitle>
+
+<style>
+    .deposits-page { height: calc(100vh - 104px); max-height: calc(100vh - 104px); overflow: hidden; display: flex; flex-direction: column; }
+    .deposits-card { background: #fff; border-radius: 16px; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05); border: 1px solid #e2e8f0; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+    .deposits-scroll { flex: 1 1 auto; overflow-y: auto; min-height: 0; }
+    .deposits-table th { font-weight: 800; text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.04em; color: #64748b; background: #f8fafc; border-bottom: 1px solid #e2e8f0; white-space: nowrap; position: sticky; top: 0; z-index: 2; padding: 0.55rem 0.6rem; }
+    .deposits-table td { vertical-align: middle; font-size: 0.84rem; line-height: 1.2; padding: 0.42rem 0.6rem; border-color: #f1f5f9; }
+    .deposits-table td small { font-size: 0.72rem; line-height: 1.1; display: block; }
+    .deposits-table tfoot td { background: #f8fafc; font-weight: 800; border-top: 2px solid #cbd5e1; position: sticky; bottom: 0; z-index: 2; padding: 0.55rem 0.6rem; }
+    .shift-badge-day { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; font-weight: 800; font-size: 0.68rem; padding: 2px 8px; border-radius: 999px; }
+    .shift-badge-night { background: #e0e7ff; color: #3730a3; border: 1px solid #c7d2fe; font-weight: 800; font-size: 0.68rem; padding: 2px 8px; border-radius: 999px; }
+    .payout-pill { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; font-weight: 700; font-size: 0.72rem; padding: 1px 7px; border-radius: 999px; display: inline-block; }
+    .envelope-pill { background: #fef9c3; color: #854d0e; border: 1px solid #fde047; font-weight: 800; font-size: 0.75rem; padding: 2px 8px; border-radius: 999px; display: inline-block; }
+    .deposits-table tbody tr.day-group-even > td { background-color: #ffffff; }
+    .deposits-table tbody tr.day-group-odd > td { background-color: #eff6ff; }
+    .deposits-table tbody tr.day-group-even > td:first-child { border-left: 4px solid #0ea5e9; }
+    .deposits-table tbody tr.day-group-odd > td:first-child { border-left: 4px solid #6366f1; }
+    .deposits-table tbody tr.day-group-end > td { border-bottom: 2px solid #cbd5e1; }
+    .modal-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.75); z-index: 1050; display: flex; align-items: center; justify-content: center; padding: 1.5rem; }
+    .tax-modal-card { background: #fff; width: 460px; max-width: 100%; border-radius: 20px; overflow: hidden; }
+    .diff-badge-short { background: #dc2626; color: #fff; font-weight: 800; font-size: 0.7rem; padding: 2px 8px; border-radius: 999px; display: inline-block; }
+    .diff-badge-over { background: #0284c7; color: #fff; font-weight: 800; font-size: 0.7rem; padding: 2px 8px; border-radius: 999px; display: inline-block; }
+    .deposits-print-sheet { display: none; }
+
+    @@media print {
+        @@page {
+            size: landscape;
+            margin: 0.35in;
+        }
+        .app-shell, .app-main, .app-content, .content {
+            display: block !important;
+            overflow: visible !important;
+            height: auto !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            border: none !important;
+            background: #fff !important;
+        }
+        .no-print, .deposits-page, .modal-overlay, .app-topbar, .app-sidebar, .sidebar-overlay, nav, header, footer, .sidebar, #blazor-error-ui {
+            display: none !important;
+        }
+        .deposits-print-sheet {
+            display: block !important;
+            width: 100% !important;
+            color: #000 !important;
+            background: #fff !important;
+            font-size: 8pt !important;
+            line-height: 1.15 !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+        .deposits-print-sheet table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 7.5pt !important;
+            table-layout: auto;
+        }
+        .deposits-print-sheet thead {
+            display: table-header-group;
+        }
+        .deposits-print-sheet tr {
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+        .deposits-print-sheet th, .deposits-print-sheet td {
+            border: 1px solid #cbd5e1;
+            padding: 3px 5px !important;
+            vertical-align: middle;
+            white-space: nowrap;
+        }
+        .deposits-print-sheet th {
+            background: #e2e8f0 !important;
+            font-weight: 800;
+            text-transform: uppercase;
+            font-size: 7pt !important;
+        }
+        .deposits-print-sheet tr.print-day-even td {
+            background: #ffffff !important;
+        }
+        .deposits-print-sheet tr.print-day-odd td {
+            background: #f8fafc !important;
+        }
+        .deposits-print-sheet tfoot td {
+            background: #e2e8f0 !important;
+            font-weight: 800;
+            border-top: 2px solid #334155;
+        }
+    }
+</style>
+
+<div class="container-fluid px-0 deposits-page no-print">
+    <!-- HEADER & FILTERS -->
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2 flex-shrink-0">
+        <div class="d-flex align-items-center gap-3">
+            <div class="bg-primary bg-opacity-10 text-primary rounded-4 p-2 d-flex align-items-center justify-content-center" style="width: 46px; height: 46px;">
+                <i class="bi bi-safe2 fs-4"></i>
+            </div>
+            <div>
+                <h1 class="h3 fw-black text-dark mb-0">SHIFT DEPOSITS</h1>
+                <p class="text-muted small mb-0">Z-Report shift sales, category totals, drawer payouts &amp; lottery envelope drops</p>
+            </div>
+        </div>
+
+        <div class="d-flex align-items-center flex-wrap gap-2">
+            <!-- WEEK / MONTH / CUSTOM RANGE TOGGLE -->
+            <div class="btn-group shadow-sm" role="group">
+                <button class="btn @(_filterMode == "week" ? "btn-dark" : "btn-outline-secondary") fw-bold px-3" @onclick='() => SetFilterMode("week")'>
+                    <i class="bi bi-calendar-week me-1"></i> Week
+                </button>
+                <button class="btn @(_filterMode == "month" ? "btn-dark" : "btn-outline-secondary") fw-bold px-3" @onclick='() => SetFilterMode("month")'>
+                    <i class="bi bi-calendar-month me-1"></i> Month
+                </button>
+                <button class="btn @(_filterMode == "range" ? "btn-dark" : "btn-outline-secondary") fw-bold px-3" @onclick='() => SetFilterMode("range")'>
+                    <i class="bi bi-calendar-range me-1"></i> Date Range
+                </button>
+            </div>
+
+            @if (_filterMode == "week")
+            {
+                <div class="input-group shadow-sm" style="width: auto;">
+                    <button class="btn btn-outline-secondary fw-bold" @onclick="PrevWeek" title="Previous Week">
+                        <i class="bi bi-chevron-left"></i>
+                    </button>
+                    <input type="date" class="form-control fw-bold" style="max-width: 155px;"
+                           value="@_weekStart.ToString("yyyy-MM-dd")"
+                           @onchange="OnWeekDateChanged" />
+                    <button class="btn btn-outline-secondary fw-bold" @onclick="NextWeek" title="Next Week">
+                        <i class="bi bi-chevron-right"></i>
+                    </button>
+                    <button class="btn btn-outline-primary fw-bold" @onclick="GoToCurrentWeek">This Week</button>
+                </div>
+                <span class="badge bg-light text-dark border px-3 py-2 fw-bold">
+                    @_weekStart.ToString("MMM d") – @_weekStart.AddDays(6).ToString("MMM d, yyyy")
+                </span>
+            }
+            else if (_filterMode == "month")
+            {
+                <select class="form-select shadow-sm fw-bold" style="width: 145px;" @bind="_selectedMonth" @bind:after="LoadDataAsync">
+                    @for (int m = 1; m <= 12; m++)
+                    {
+                        <option value="@m">@System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(m)</option>
+                    }
+                </select>
+                <select class="form-select shadow-sm fw-bold" style="width: 100px;" @bind="_selectedYear" @bind:after="LoadDataAsync">
+                    @for (int y = DateTime.Today.Year + 1; y >= DateTime.Today.Year - 3; y--)
+                    {
+                        <option value="@y">@y</option>
+                    }
+                </select>
+            }
+            else
+            {
+                <div class="input-group shadow-sm" style="width: auto;">
+                    <span class="input-group-text fw-bold small">From</span>
+                    <input type="date" class="form-control fw-bold" style="max-width: 150px;"
+                           @bind="_customStartDate" @bind:after="OnCustomRangeChanged" />
+                    <span class="input-group-text fw-bold small">To</span>
+                    <input type="date" class="form-control fw-bold" style="max-width: 150px;"
+                           @bind="_customEndDate" @bind:after="OnCustomRangeChanged" />
+                </div>
+            }
+
+            <!-- SHIFT FILTER -->
+            <select class="form-select shadow-sm fw-bold" style="width: 120px;" @bind="_shiftFilter">
+                <option value="All">All Shifts</option>
+                <option value="Day">Day</option>
+                <option value="Night">Night</option>
+            </select>
+
+            <!-- SORT ORDER -->
+            <button class="btn btn-outline-secondary shadow-sm fw-bold" @onclick="ToggleSortOrder" title="Toggle Date Sort Order">
+                <i class="bi @(_sortAscending ? "bi-sort-up" : "bi-sort-down") me-1"></i>
+                @(_sortAscending ? "Oldest First" : "Newest First")
+            </button>
+
+            <button class="btn btn-outline-primary shadow-sm fw-bold" @onclick="OpenTaxSettingsModal" title="Configure Massachusetts Tax Rates">
+                <i class="bi bi-percent me-1"></i> MA Tax Rates
+            </button>
+
+            <button class="btn btn-outline-dark shadow-sm fw-bold" @onclick="PrintReportAsync" title="Print / Save PDF Report">
+                <i class="bi bi-printer me-1"></i> Print / PDF
+            </button>
+
+            <button class="btn btn-outline-secondary shadow-sm" @onclick="LoadDataAsync" title="Refresh">
+                <i class="bi bi-arrow-clockwise"></i>
+            </button>
+        </div>
+    </div>
+
+    @if (_isLoading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status"></div>
+            <div class="text-muted small fw-bold mt-2">Loading shift deposits...</div>
+        </div>
+    }
+    else
+    {
+        var rows = FilteredRows;
+
+        <!-- SUMMARY CARDS -->
+        <div class="row g-3 mb-3 flex-shrink-0">
+            <div class="col-6 col-md-4 col-xl">
+                @{
+                    var actualCashSum = rows.Sum(r => r.CashInDrawer);
+                    var origCashSum = rows.Sum(r => r.OriginalCashInDrawer);
+                    var cashDiff = actualCashSum - origCashSum;
+                    var totalPayouts = rows.Sum(r => r.PayoutTotal);
+                }
+                <div class="card border-0 shadow-sm rounded-4 h-100 bg-success text-white">
+                    <div class="card-body p-3">
+                        <div class="d-flex justify-content-between align-items-center gap-1">
+                            <div class="small text-white-50 text-uppercase fw-bold">Shift Cash (After Payouts)</div>
+                            @if (rows.Any(r => r.IsCashCorrected))
+                            {
+                                <span class="@(cashDiff < 0 ? "diff-badge-short" : "diff-badge-over")">
+                                    @(cashDiff < 0 ? "SHORT" : "OVER") @(cashDiff >= 0 ? "+" : "")@cashDiff.ToString("C2")
+                                </span>
+                            }
+                        </div>
+                        <div class="fs-4 fw-black mt-1">@actualCashSum.ToString("C2")</div>
+                        @if (rows.Any(r => r.IsCashCorrected))
+                        {
+                            <div class="small text-white fw-semibold mt-1">
+                                Reported: @origCashSum.ToString("C2") &rarr; Actual: @actualCashSum.ToString("C2")
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="small text-white-50 mt-1">
+                                @rows.Count shift(s) @(totalPayouts > 0 ? $"| Payouts: -{totalPayouts:C2}" : "")
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-4 col-xl">
+                <div class="card border-0 shadow-sm rounded-4 h-100 bg-white border">
+                    <div class="card-body p-3">
+                        <div class="small text-muted text-uppercase fw-bold">Food &amp; Snacks Tax (@_foodTaxRate.ToString("0.##")%)</div>
+                        <div class="fs-4 fw-black text-dark mt-1">@rows.Sum(r => r.FoodTaxAmount).ToString("C2")</div>
+                        <div class="small text-muted mt-1">Sales: @rows.Sum(r => r.FoodSnackTotal).ToString("C2")</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-4 col-xl">
+                <div class="card border-0 shadow-sm rounded-4 h-100 bg-white border">
+                    <div class="card-body p-3">
+                        <div class="small text-muted text-uppercase fw-bold">Liquor &amp; Drinks Tax (@_liquorTaxRate.ToString("0.##")%)</div>
+                        <div class="fs-4 fw-black text-dark mt-1">@rows.Sum(r => r.LiquorTaxAmount).ToString("C2")</div>
+                        <div class="small text-muted mt-1">Sales: @rows.Sum(r => r.LiquorTotal).ToString("C2")</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-6 col-xl">
+                <div class="card border-0 shadow-sm rounded-4 h-100 bg-info bg-opacity-10 border border-info">
+                    <div class="card-body p-3">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div class="small text-info-emphasis text-uppercase fw-bold">MA State Tax Due</div>
+                            <button class="btn btn-link btn-sm p-0 text-info-emphasis fw-bold text-decoration-none" @onclick="OpenTaxSettingsModal" title="Edit Tax Rates">
+                                <i class="bi bi-pencil-square"></i>
+                            </button>
+                        </div>
+                        <div class="fs-4 fw-black text-info-emphasis mt-1">@rows.Sum(r => r.TotalMaTax).ToString("C2")</div>
+                        <div class="small text-info-emphasis opacity-75 mt-1">
+                            Food @rows.Sum(r => r.FoodTaxAmount).ToString("C2") + Liquor @rows.Sum(r => r.LiquorTaxAmount).ToString("C2")
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-6 col-xl">
+                @{
+                    var actualEnvSum = rows.Sum(r => r.LotteryEnvelopeAmount);
+                    var origEnvSum = rows.Sum(r => r.OriginalLotteryEnvelopeAmount);
+                    var envDiff = actualEnvSum - origEnvSum;
+                }
+                <div class="card border-0 shadow-sm rounded-4 h-100 bg-warning bg-opacity-10 border border-warning">
+                    <div class="card-body p-3">
+                        <div class="d-flex justify-content-between align-items-center gap-1">
+                            <div class="small text-warning-emphasis text-uppercase fw-bold">Lottery Envelopes</div>
+                            @if (rows.Any(r => r.IsEnvelopeCorrected))
+                            {
+                                <span class="@(envDiff < 0 ? "diff-badge-short" : "diff-badge-over")">
+                                    @(envDiff < 0 ? "SHORT" : "OVER") @(envDiff >= 0 ? "+" : "")@envDiff.ToString("C2")
+                                </span>
+                            }
+                        </div>
+                        <div class="fs-4 fw-black text-warning-emphasis mt-1">@actualEnvSum.ToString("C2")</div>
+                        @if (rows.Any(r => r.IsEnvelopeCorrected))
+                        {
+                            <div class="small text-dark fw-semibold mt-1">
+                                Reported: @origEnvSum.ToString("C2") &rarr; Actual: @actualEnvSum.ToString("C2")
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="small text-warning-emphasis opacity-75 mt-1">From Lottery Sales Mgmt</div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- DEPOSITS TABLE -->
+        <div class="deposits-card">
+            <div class="table-responsive deposits-scroll">
+                <table class="table deposits-table mb-0">
+                    <thead>
+                        <tr>
+                            <th class="ps-4" style="cursor: pointer;" @onclick="ToggleSortOrder" title="Click to toggle date sort order">
+                                Date <i class="bi @(_sortAscending ? "bi-caret-up-fill" : "bi-caret-down-fill") ms-1"></i>
+                            </th>
+                            <th>Shift</th>
+                            <th>Bartender</th>
+                            <th>Terminal</th>
+                            <th class="text-end">Food &amp; Snacks</th>
+                            <th class="text-end">Liquor &amp; Drinks</th>
+                            <th class="text-end">MA Tax Due</th>
+                            <th class="text-end">Cash</th>
+                            <th class="text-end">Payouts</th>
+                            <th class="text-end">Lottery Envelope</th>
+                            <th class="text-center pe-3">Edit</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (!rows.Any())
+                        {
+                            <tr>
+                                <td colspan="11" class="text-center py-5 text-muted fw-bold">
+                                    No shift deposits or lottery envelopes found for this period.
+                                </td>
+                            </tr>
+                        }
+                        else
+                        {
+                            int dayIndex = -1;
+                            DateTime? prevDate = null;
+                            @for (int i = 0; i < rows.Count; i++)
+                            {
+                                var row = rows[i];
+                                if (prevDate != row.ShiftDate.Date)
+                                {
+                                    dayIndex++;
+                                    prevDate = row.ShiftDate.Date;
+                                }
+                                bool isLastOfDay = (i == rows.Count - 1) || rows[i + 1].ShiftDate.Date != row.ShiftDate.Date;
+                                var rowClass = $"{(dayIndex % 2 == 0 ? "day-group-even" : "day-group-odd")}{(isLastOfDay ? " day-group-end" : "")}";
+
+                                <tr class="@rowClass">
+                                    <td class="ps-4">
+                                        <div class="fw-bold text-dark">@row.ShiftDate.ToString("ddd, MMM d, yyyy")</div>
+                                        @if (!row.HasZReport)
+                                        {
+                                            <small class="text-muted fst-italic">Lottery only</small>
+                                        }
+                                    </td>
+                                    <td>
+                                        <span class="@(row.Shift == "Day" ? "shift-badge-day" : "shift-badge-night")">
+                                            @row.Shift.ToUpper()
+                                        </span>
+                                    </td>
+                                    <td class="fw-bold text-dark">@(string.IsNullOrWhiteSpace(row.Bartender) ? "—" : row.Bartender)</td>
+                                    <td>
+                                        @if (!string.IsNullOrWhiteSpace(row.Terminal))
+                                        {
+                                            <span class="badge bg-light text-dark border fw-bold">@row.Terminal</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">—</span>
+                                        }
+                                    </td>
+                                    <td class="text-end fw-semibold">@row.FoodSnackTotal.ToString("C2")</td>
+                                    <td class="text-end fw-semibold">@row.LiquorTotal.ToString("C2")</td>
+                                    <td class="text-end">
+                                        @if (row.TotalMaTax > 0)
+                                        {
+                                            <div class="fw-bold text-info-emphasis">@row.TotalMaTax.ToString("C2")</div>
+                                            <small class="text-muted">F: @row.FoodTaxAmount.ToString("C2") | L: @row.LiquorTaxAmount.ToString("C2")</small>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">—</span>
+                                        }
+                                    </td>
+                                    <td class="text-end">
+                                        @if (row.IsCashCorrected)
+                                        {
+                                            var cDiff = row.CashInDrawer - row.OriginalCashInDrawer;
+                                            <div class="d-flex justify-content-end align-items-center gap-1">
+                                                <span class="@(cDiff < 0 ? "diff-badge-short" : "diff-badge-over")">
+                                                    @(cDiff < 0 ? "SHORT" : "OVER") @(cDiff >= 0 ? "+" : "")@cDiff.ToString("C2")
+                                                </span>
+                                                <span class="fw-black @(cDiff < 0 ? "text-danger" : "text-primary")">@row.CashInDrawer.ToString("C2")</span>
+                                            </div>
+                                            <small class="text-dark fw-semibold">Reported: @row.OriginalCashInDrawer.ToString("C2")</small>
+                                        }
+                                        else
+                                        {
+                                            <div class="fw-black text-success">@row.CashInDrawer.ToString("C2")</div>
+                                            @if (row.PayoutTotal > 0)
+                                            {
+                                                <small class="text-muted">Before payout: @row.RawCashTotal.ToString("C2")</small>
+                                            }
+                                        }
+                                    </td>
+                                    <td class="text-end">
+                                        @if (row.PayoutTotal > 0)
+                                        {
+                                            <span class="payout-pill">-@row.PayoutTotal.ToString("C2")</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">—</span>
+                                        }
+                                    </td>
+                                    <td class="text-end">
+                                        @if (row.IsEnvelopeCorrected)
+                                        {
+                                            var eDiff = row.LotteryEnvelopeAmount - row.OriginalLotteryEnvelopeAmount;
+                                            <div class="d-flex justify-content-end align-items-center gap-1">
+                                                <span class="@(eDiff < 0 ? "diff-badge-short" : "diff-badge-over")">
+                                                    @(eDiff < 0 ? "SHORT" : "OVER") @(eDiff >= 0 ? "+" : "")@eDiff.ToString("C2")
+                                                </span>
+                                                <span class="envelope-pill">@row.LotteryEnvelopeAmount.ToString("C2")</span>
+                                            </div>
+                                            <small class="text-dark fw-semibold">Reported: @row.OriginalLotteryEnvelopeAmount.ToString("C2")</small>
+                                        }
+                                        else if (row.LotteryEnvelopeAmount > 0)
+                                        {
+                                            <span class="envelope-pill">@row.LotteryEnvelopeAmount.ToString("C2")</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">—</span>
+                                        }
+                                    </td>
+                                    <td class="text-center pe-3">
+                                        <button class="btn btn-sm @(row.HasAnyCorrection ? "btn-warning" : "btn-outline-secondary") rounded-pill px-2 py-1"
+                                                title="@(row.HasAnyCorrection ? $"Corrected by {row.CorrectionUpdatedBy}" : "Correct Cash / Lottery Envelope")"
+                                                @onclick="() => OpenCorrectionModal(row)">
+                                            <i class="bi bi-pencil-fill"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                    @if (rows.Any())
+                    {
+                        <tfoot>
+                            <tr>
+                                <td colspan="4" class="ps-4 text-uppercase small text-muted">Period Totals</td>
+                                <td class="text-end">@rows.Sum(r => r.FoodSnackTotal).ToString("C2")</td>
+                                <td class="text-end">@rows.Sum(r => r.LiquorTotal).ToString("C2")</td>
+                                <td class="text-end text-info-emphasis">@rows.Sum(r => r.TotalMaTax).ToString("C2")</td>
+                                <td class="text-end text-success">@rows.Sum(r => r.CashInDrawer).ToString("C2")</td>
+                                <td class="text-end text-danger">
+                                    @{ var sumPayout = rows.Sum(r => r.PayoutTotal); }
+                                    @(sumPayout > 0 ? $"-{sumPayout:C2}" : "—")
+                                </td>
+                                <td class="text-end text-warning-emphasis">@rows.Sum(r => r.LotteryEnvelopeAmount).ToString("C2")</td>
+                                <td></td>
+                            </tr>
+                        </tfoot>
+                    }
+                </table>
+            </div>
+        </div>
+    }
+</div>
+
+<!-- PRINT / PDF REPORT SHEET -->
+<div class="deposits-print-sheet">
+    @{
+        var printRows = FilteredRows;
+        var pActualCash = printRows.Sum(r => r.CashInDrawer);
+        var pOrigCash = printRows.Sum(r => r.OriginalCashInDrawer);
+        var pCashDiff = pActualCash - pOrigCash;
+        var pActualEnv = printRows.Sum(r => r.LotteryEnvelopeAmount);
+        var pOrigEnv = printRows.Sum(r => r.OriginalLotteryEnvelopeAmount);
+        var pEnvDiff = pActualEnv - pOrigEnv;
+        var pPeriodLabel = _filterMode switch
+        {
+            "week" => $"Week of {_weekStart:MMM d} – {_weekStart.AddDays(6):MMM d, yyyy}",
+            "range" => $"{_customStartDate:MMM d, yyyy} – {_customEndDate:MMM d, yyyy}",
+            _ => $"{CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(_selectedMonth)} {_selectedYear}"
+        };
+    }
+    <div style="display:flex; justify-content:space-between; align-items:flex-end; border-bottom:2px solid #1e293b; padding-bottom:6px; margin-bottom:10px;">
+        <div>
+            <div style="font-size:14pt; font-weight:900; letter-spacing:0.02em;">GFC — SHIFT DEPOSITS &amp; MA TAX REPORT</div>
+            <div style="font-size:9pt; color:#475569; font-weight:700;">
+                Period: @pPeriodLabel | Shift: @_shiftFilter
+            </div>
+        </div>
+        <div style="font-size:8pt; color:#64748b; text-align:right;">
+            Printed @DateTime.Now.ToString("MMM d, yyyy")
+        </div>
+    </div>
+
+    <table style="margin-bottom:10px;">
+        <tr>
+            <td>
+                <div style="font-size:7pt; text-transform:uppercase; color:#64748b; font-weight:800;">Shift Cash (After Payouts)</div>
+                <div style="font-size:11pt; font-weight:900;">@pActualCash.ToString("C2")</div>
+                @if (printRows.Any(r => r.IsCashCorrected))
+                {
+                    <div style="font-size:7.5pt;">Reported: @pOrigCash.ToString("C2") | Diff: @(pCashDiff >= 0 ? "+" : "")@pCashDiff.ToString("C2")</div>
+                }
+            </td>
+            <td>
+                <div style="font-size:7pt; text-transform:uppercase; color:#64748b; font-weight:800;">Lottery Envelopes</div>
+                <div style="font-size:11pt; font-weight:900;">@pActualEnv.ToString("C2")</div>
+                @if (printRows.Any(r => r.IsEnvelopeCorrected))
+                {
+                    <div style="font-size:7.5pt;">Reported: @pOrigEnv.ToString("C2") | Diff: @(pEnvDiff >= 0 ? "+" : "")@pEnvDiff.ToString("C2")</div>
+                }
+            </td>
+            <td>
+                <div style="font-size:7pt; text-transform:uppercase; color:#64748b; font-weight:800;">Food Tax (@_foodTaxRate.ToString("0.##")%)</div>
+                <div style="font-size:11pt; font-weight:900;">@printRows.Sum(r => r.FoodTaxAmount).ToString("C2")</div>
+                <div style="font-size:7.5pt;">Sales: @printRows.Sum(r => r.FoodSnackTotal).ToString("C2")</div>
+            </td>
+            <td>
+                <div style="font-size:7pt; text-transform:uppercase; color:#64748b; font-weight:800;">Liquor Tax (@_liquorTaxRate.ToString("0.##")%)</div>
+                <div style="font-size:11pt; font-weight:900;">@printRows.Sum(r => r.LiquorTaxAmount).ToString("C2")</div>
+                <div style="font-size:7.5pt;">Sales: @printRows.Sum(r => r.LiquorTotal).ToString("C2")</div>
+            </td>
+            <td>
+                <div style="font-size:7pt; text-transform:uppercase; color:#64748b; font-weight:800;">Total MA State Tax Due</div>
+                <div style="font-size:11pt; font-weight:900;">@printRows.Sum(r => r.TotalMaTax).ToString("C2")</div>
+                <div style="font-size:7.5pt;">Payouts: -@printRows.Sum(r => r.PayoutTotal).ToString("C2")</div>
+            </td>
+        </tr>
+    </table>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Date</th>
+                <th>Shift</th>
+                <th>Bartender</th>
+                <th>Terminal</th>
+                <th style="text-align:right;">Food &amp; Snacks</th>
+                <th style="text-align:right;">Liquor &amp; Drinks</th>
+                <th style="text-align:right;">MA Tax Due</th>
+                <th style="text-align:right;">Cash</th>
+                <th style="text-align:right;">Payouts</th>
+                <th style="text-align:right;">Lottery Env.</th>
+            </tr>
+        </thead>
+        <tbody>
+            @{
+                int pDayIdx = -1;
+                DateTime? pPrevDate = null;
+            }
+            @foreach (var r in printRows)
+            {
+                if (pPrevDate != r.ShiftDate.Date)
+                {
+                    pDayIdx++;
+                    pPrevDate = r.ShiftDate.Date;
+                }
+                <tr class="@(pDayIdx % 2 == 0 ? "print-day-even" : "print-day-odd")">
+                    <td>@r.ShiftDate.ToString("MM/dd/yy (ddd)")</td>
+                    <td>@r.Shift.ToUpper()</td>
+                    <td>@(string.IsNullOrWhiteSpace(r.Bartender) ? "—" : r.Bartender)</td>
+                    <td>@(string.IsNullOrWhiteSpace(r.Terminal) ? "—" : r.Terminal)</td>
+                    <td style="text-align:right;">@r.FoodSnackTotal.ToString("C2")</td>
+                    <td style="text-align:right;">@r.LiquorTotal.ToString("C2")</td>
+                    <td style="text-align:right;">@r.TotalMaTax.ToString("C2")</td>
+                    <td style="text-align:right;">
+                        <strong>@r.CashInDrawer.ToString("C2")</strong>
+                        @if (r.IsCashCorrected)
+                        {
+                            <span style="font-size:6.8pt; color:#b91c1c;"> (Orig @r.OriginalCashInDrawer.ToString("C2"))</span>
+                        }
+                    </td>
+                    <td style="text-align:right;">@(r.PayoutTotal > 0 ? $"-{r.PayoutTotal:C2}" : "—")</td>
+                    <td style="text-align:right;">
+                        @if (r.LotteryEnvelopeAmount > 0 || r.IsEnvelopeCorrected)
+                        {
+                            <strong>@r.LotteryEnvelopeAmount.ToString("C2")</strong>
+                            @if (r.IsEnvelopeCorrected)
+                            {
+                                <span style="font-size:6.8pt; color:#b91c1c;"> (Orig @r.OriginalLotteryEnvelopeAmount.ToString("C2"))</span>
+                            }
+                        }
+                        else
+                        {
+                            <span>—</span>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+        <tfoot>
+            <tr>
+                <td colspan="4">PERIOD TOTALS (@printRows.Count shifts)</td>
+                <td style="text-align:right;">@printRows.Sum(r => r.FoodSnackTotal).ToString("C2")</td>
+                <td style="text-align:right;">@printRows.Sum(r => r.LiquorTotal).ToString("C2")</td>
+                <td style="text-align:right;">@printRows.Sum(r => r.TotalMaTax).ToString("C2")</td>
+                <td style="text-align:right;">@pActualCash.ToString("C2")</td>
+                <td style="text-align:right;">@(printRows.Sum(r => r.PayoutTotal) > 0 ? $"-{printRows.Sum(r => r.PayoutTotal):C2}" : "—")</td>
+                <td style="text-align:right;">@pActualEnv.ToString("C2")</td>
+            </tr>
+        </tfoot>
+    </table>
+</div>
+
+@if (_showTaxModal)
+{
+    <div class="modal-overlay" @onclick="() => _showTaxModal = false">
+        <div class="tax-modal-card shadow-lg" @onclick:stopPropagation>
+            <div class="bg-primary text-white p-4 d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="small text-uppercase fw-bold opacity-75">Massachusetts State Tax</div>
+                    <h5 class="fw-black mb-0 text-white">Configure Tax Rates</h5>
+                </div>
+                <button class="btn btn-link text-white p-0" @onclick="() => _showTaxModal = false">
+                    <i class="bi bi-x-lg fs-5"></i>
+                </button>
+            </div>
+            <div class="p-4">
+                <div class="mb-3">
+                    <label class="form-label fw-bold small text-uppercase text-muted">Food &amp; Snacks Tax Rate (%)</label>
+                    <div class="input-group">
+                        <input type="number" step="0.01" min="0" max="25" class="form-control fw-bold" @bind="_editFoodTaxRate" />
+                        <span class="input-group-text fw-bold">%</span>
+                    </div>
+                    <div class="form-text">MA State Meals Tax is 6.25% (or 7.00% with 0.75% local option).</div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-bold small text-uppercase text-muted">Liquor &amp; Drinks Tax Rate (%)</label>
+                    <div class="input-group">
+                        <input type="number" step="0.01" min="0" max="25" class="form-control fw-bold" @bind="_editLiquorTaxRate" />
+                        <span class="input-group-text fw-bold">%</span>
+                    </div>
+                    <div class="form-text">MA On-Premises Alcohol / Meals Tax is 6.25% (or 7.00% with local option).</div>
+                </div>
+                <div class="d-flex justify-content-end gap-2">
+                    <button class="btn btn-outline-secondary fw-bold px-3" @onclick="() => _showTaxModal = false">Cancel</button>
+                    <button class="btn btn-primary fw-bold px-4" @onclick="SaveTaxSettingsAsync" disabled="@_isSavingTax">
+                        @(_isSavingTax ? "Saving..." : "Save Tax Rates")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_editingRow != null)
+{
+    <div class="modal-overlay" @onclick="CloseCorrectionModal">
+        <div class="tax-modal-card shadow-lg" @onclick:stopPropagation>
+            <div class="bg-dark text-white p-4 d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="small text-uppercase fw-bold opacity-75">Shift Deposit Correction</div>
+                    <h5 class="fw-black mb-0 text-white">@_editingRow.ShiftDate.ToString("ddd, MMM d, yyyy") — @_editingRow.Shift Shift</h5>
+                    <div class="small text-warning fw-bold mt-1">
+                        Bartender: @(string.IsNullOrWhiteSpace(_editingRow.Bartender) ? "—" : _editingRow.Bartender)
+                        @if (!string.IsNullOrWhiteSpace(_editingRow.Terminal))
+                        {
+                            <span>| @_editingRow.Terminal</span>
+                        }
+                    </div>
+                </div>
+                <button class="btn btn-link text-white p-0" @onclick="CloseCorrectionModal">
+                    <i class="bi bi-x-lg fs-5"></i>
+                </button>
+            </div>
+            <div class="p-4">
+                @if (!_confirmingCorrection && !_confirmingReset)
+                {
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label fw-bold small text-uppercase text-muted mb-0">Actual Cash (After Payouts)</label>
+                            <span class="small text-muted fw-semibold">Original: @_editingRow.OriginalCashInDrawer.ToString("C2")</span>
+                        </div>
+                        <div class="input-group">
+                            <span class="input-group-text fw-bold">$</span>
+                            <input type="number" step="0.01" class="form-control fw-bold" @bind="_editCashAmount" />
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label fw-bold small text-uppercase text-muted mb-0">Actual Lottery Envelope</label>
+                            <span class="small text-muted fw-semibold">Original: @_editingRow.OriginalLotteryEnvelopeAmount.ToString("C2")</span>
+                        </div>
+                        <div class="input-group">
+                            <span class="input-group-text fw-bold">$</span>
+                            <input type="number" step="0.01" class="form-control fw-bold" @bind="_editEnvelopeAmount" />
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center gap-2">
+                        <div>
+                            @if (_editingRow.HasAnyCorrection)
+                            {
+                                <button class="btn btn-outline-danger btn-sm fw-bold" @onclick="() => _confirmingReset = true">
+                                    Reset to Original
+                                </button>
+                            }
+                        </div>
+                        <div class="d-flex gap-2">
+                            <button class="btn btn-outline-secondary fw-bold px-3" @onclick="CloseCorrectionModal">Cancel</button>
+                            <button class="btn btn-primary fw-bold px-4" @onclick="() => _confirmingCorrection = true">
+                                Save Correction
+                            </button>
+                        </div>
+                    </div>
+                }
+                else if (_confirmingReset)
+                {
+                    <div class="alert alert-warning border-0 rounded-4 mb-4">
+                        <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle-fill me-1"></i> Confirm Reset to Original</div>
+                        <div class="small">
+                            This will remove the correction and restore the original values:
+                            <div class="mt-2">
+                                <div><strong>Cash:</strong> @_editingRow.CashInDrawer.ToString("C2") &rarr; @_editingRow.OriginalCashInDrawer.ToString("C2")</div>
+                                <div><strong>Lottery Envelope:</strong> @_editingRow.LotteryEnvelopeAmount.ToString("C2") &rarr; @_editingRow.OriginalLotteryEnvelopeAmount.ToString("C2")</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="d-flex justify-content-end gap-2">
+                        <button class="btn btn-outline-secondary fw-bold px-3" @onclick="() => _confirmingReset = false" disabled="@_isSavingCorrection">Go Back</button>
+                        <button class="btn btn-danger fw-bold px-4" @onclick="ResetCorrectionAsync" disabled="@_isSavingCorrection">
+                            @(_isSavingCorrection ? "Resetting..." : "Confirm Reset")
+                        </button>
+                    </div>
+                }
+                else
+                {
+                    var cashDelta = _editCashAmount - _editingRow.OriginalCashInDrawer;
+                    var envDelta = _editEnvelopeAmount - _editingRow.OriginalLotteryEnvelopeAmount;
+
+                    <div class="alert alert-primary border-0 rounded-4 mb-4">
+                        <div class="fw-bold mb-2"><i class="bi bi-check-circle-fill me-1"></i> Confirm Correction</div>
+                        <div class="small">
+                            <div class="d-flex justify-content-between py-1 border-bottom border-primary border-opacity-25">
+                                <span>Cash (Original: @_editingRow.OriginalCashInDrawer.ToString("C2"))</span>
+                                <span class="fw-bold">@_editCashAmount.ToString("C2") (@(cashDelta >= 0 ? "+" : "")@cashDelta.ToString("C2"))</span>
+                            </div>
+                            <div class="d-flex justify-content-between py-1">
+                                <span>Lottery Envelope (Original: @_editingRow.OriginalLotteryEnvelopeAmount.ToString("C2"))</span>
+                                <span class="fw-bold">@_editEnvelopeAmount.ToString("C2") (@(envDelta >= 0 ? "+" : "")@envDelta.ToString("C2"))</span>
+                            </div>
+                            <div class="text-muted mt-2">
+                                This only updates the Deposits page and does not change the Z-Report or Lottery Sales Management.
+                            </div>
+                        </div>
+                    </div>
+                    <div class="d-flex justify-content-end gap-2">
+                        <button class="btn btn-outline-secondary fw-bold px-3" @onclick="() => _confirmingCorrection = false" disabled="@_isSavingCorrection">Go Back</button>
+                        <button class="btn btn-primary fw-bold px-4" @onclick="SaveCorrectionAsync" disabled="@_isSavingCorrection">
+                            @(_isSavingCorrection ? "Saving..." : "Confirm & Save")
+                        </button>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private const string FoodTaxKey = "Finance.Deposits.MaFoodTaxRate";
+    private const string LiquorTaxKey = "Finance.Deposits.MaLiquorTaxRate";
+
+    private sealed class DepositRow
+    {
+        public Guid? PosZReportId { get; set; }
+        public DateTime ShiftDate { get; set; }
+        public string Shift { get; set; } = "Day";
+        public string Bartender { get; set; } = string.Empty;
+        public string Terminal { get; set; } = string.Empty;
+        public decimal FoodSnackTotal { get; set; }
+        public decimal LiquorTotal { get; set; }
+        public decimal FoodTaxAmount { get; set; }
+        public decimal LiquorTaxAmount { get; set; }
+        public decimal TotalMaTax => FoodTaxAmount + LiquorTaxAmount;
+        public decimal RawCashTotal { get; set; }
+        public decimal PayoutTotal { get; set; }
+        public decimal OriginalCashInDrawer { get; set; }
+        public decimal? CorrectedCashInDrawer { get; set; }
+        public decimal CashInDrawer => CorrectedCashInDrawer ?? OriginalCashInDrawer;
+        public bool IsCashCorrected => CorrectedCashInDrawer.HasValue && CorrectedCashInDrawer.Value != OriginalCashInDrawer;
+        public decimal OriginalLotteryEnvelopeAmount { get; set; }
+        public decimal? CorrectedLotteryEnvelopeAmount { get; set; }
+        public decimal LotteryEnvelopeAmount => CorrectedLotteryEnvelopeAmount ?? OriginalLotteryEnvelopeAmount;
+        public bool IsEnvelopeCorrected => CorrectedLotteryEnvelopeAmount.HasValue && CorrectedLotteryEnvelopeAmount.Value != OriginalLotteryEnvelopeAmount;
+        public bool HasAnyCorrection => IsCashCorrected || IsEnvelopeCorrected;
+        public string? CorrectionUpdatedBy { get; set; }
+        public bool HasZReport { get; set; }
+    }
+
+    private bool _isLoading = true;
+    private string _filterMode = "month";
+    private DateTime _weekStart = GetWeekStart(DateTime.Today);
+    private int _selectedMonth = DateTime.Today.Month;
+    private int _selectedYear = DateTime.Today.Year;
+    private DateTime _customStartDate = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime _customEndDate = DateTime.Today;
+    private string _shiftFilter = "All";
+    private bool _sortAscending = true;
+
+    private decimal _foodTaxRate = 6.25m;
+    private decimal _liquorTaxRate = 6.25m;
+
+    private bool _showTaxModal;
+    private bool _isSavingTax;
+    private decimal _editFoodTaxRate;
+    private decimal _editLiquorTaxRate;
+
+    private DepositRow? _editingRow;
+    private decimal _editCashAmount;
+    private decimal _editEnvelopeAmount;
+    private bool _confirmingCorrection;
+    private bool _confirmingReset;
+    private bool _isSavingCorrection;
+
+    private List<DepositRow> _rows = new();
+
+    private List<DepositRow> FilteredRows => (_sortAscending
+            ? _rows.OrderBy(r => r.ShiftDate).ThenBy(r => r.Shift == "Day" ? 0 : 1)
+            : _rows.OrderByDescending(r => r.ShiftDate).ThenBy(r => r.Shift == "Day" ? 0 : 1))
+        .Where(r => _shiftFilter == "All" || string.Equals(r.Shift, _shiftFilter, StringComparison.OrdinalIgnoreCase))
+        .ToList();
+
+    private void ToggleSortOrder() => _sortAscending = !_sortAscending;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    private static DateTime GetWeekStart(DateTime date)
+    {
+        var diff = (7 + (date.DayOfWeek - DayOfWeek.Sunday)) % 7;
+        return date.AddDays(-diff).Date;
+    }
+
+    private (DateTime Start, DateTime End) GetDateRange()
+    {
+        if (_filterMode == "week")
+        {
+            return (_weekStart.Date, _weekStart.AddDays(6).Date);
+        }
+        if (_filterMode == "range")
+        {
+            var s = _customStartDate.Date;
+            var e = _customEndDate.Date;
+            return s <= e ? (s, e) : (e, s);
+        }
+        var monthStart = new DateTime(_selectedYear, _selectedMonth, 1);
+        var monthEnd = monthStart.AddMonths(1).AddDays(-1);
+        return (monthStart, monthEnd);
+    }
+
+    private async Task OnCustomRangeChanged()
+    {
+        if (_customStartDate > _customEndDate)
+        {
+            (_customStartDate, _customEndDate) = (_customEndDate, _customStartDate);
+        }
+        await LoadDataAsync();
+    }
+
+    private async Task SetFilterMode(string mode)
+    {
+        if (_filterMode == mode) return;
+        _filterMode = mode;
+        await LoadDataAsync();
+    }
+
+    private async Task PrevWeek()
+    {
+        _weekStart = _weekStart.AddDays(-7);
+        await LoadDataAsync();
+    }
+
+    private async Task NextWeek()
+    {
+        _weekStart = _weekStart.AddDays(7);
+        await LoadDataAsync();
+    }
+
+    private async Task GoToCurrentWeek()
+    {
+        _weekStart = GetWeekStart(DateTime.Today);
+        await LoadDataAsync();
+    }
+
+    private async Task OnWeekDateChanged(ChangeEventArgs e)
+    {
+        if (DateTime.TryParse(e.Value?.ToString(), out var picked))
+        {
+            _weekStart = GetWeekStart(picked);
+            await LoadDataAsync();
+        }
+    }
+
+    private static (DateTime ShiftDate, string Shift) ResolveShiftFromZReport(PosZReport r)
+    {
+        var localTime = r.Timestamp;
+        var localHour = localTime.Hour;
+        DateTime targetDate = localTime.Date;
+        string targetShift;
+
+        if (localHour >= 0 && localHour < 5)
+        {
+            targetDate = targetDate.AddDays(-1);
+            targetShift = "Night";
+        }
+        else if (localHour >= 5 && localHour < 19)
+        {
+            targetShift = "Day";
+        }
+        else
+        {
+            targetShift = "Night";
+        }
+
+        if (!string.IsNullOrWhiteSpace(r.ShiftType))
+        {
+            if (r.ShiftType.Contains("Day", StringComparison.OrdinalIgnoreCase)) targetShift = "Day";
+            else if (r.ShiftType.Contains("Night", StringComparison.OrdinalIgnoreCase)) targetShift = "Night";
+        }
+
+        return (targetDate, targetShift);
+    }
+
+    private static string NormalizeLotteryShift(string? shiftType)
+    {
+        if (!string.IsNullOrWhiteSpace(shiftType) && shiftType.Contains("Night", StringComparison.OrdinalIgnoreCase))
+            return "Night";
+        return "Day";
+    }
+
+    private async Task LoadDataAsync()
+    {
+        _isLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            var (start, end) = GetDateRange();
+            await using var db = await DbFactory.CreateDbContextAsync();
+
+            await LoadTaxSettingsAsync(db);
+
+            var liquorItems = await db.LiquorItems.AsNoTracking().ToListAsync();
+            var posTokens = await db.PosTokens.AsNoTracking().ToListAsync();
+
+            var zReports = await db.PosZReports.AsNoTracking()
+                .Where(r => r.Timestamp >= start && r.Timestamp < end.AddDays(2))
+                .OrderByDescending(r => r.Timestamp)
+                .ToListAsync();
+
+            var lotteryShifts = await db.LotteryShifts.AsNoTracking()
+                .Where(l => l.ShiftDate >= start && l.ShiftDate <= end)
+                .ToListAsync();
+
+            var corrections = await db.ShiftDepositCorrections.AsNoTracking()
+                .Where(c => c.ShiftDate >= start && c.ShiftDate <= end)
+                .ToListAsync();
+            var correctionsByReportId = corrections
+                .Where(c => c.PosZReportId.HasValue)
+                .ToDictionary(c => c.PosZReportId!.Value);
+            var correctionsByDateShift = corrections
+                .Where(c => !c.PosZReportId.HasValue)
+                .GroupBy(c => (c.ShiftDate.Date, c.Shift))
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.UpdatedAt).First());
+
+            var envelopeByDateShift = lotteryShifts
+                .GroupBy(l => (l.ShiftDate.Date, NormalizeLotteryShift(l.ShiftType)))
+                .ToDictionary(
+                    g => g.Key,
+                    g => new
+                    {
+                        EnvelopeAmount = g.Sum(x => x.EnvelopeAmount),
+                        EmployeeName = g.Select(x => x.EmployeeName).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)) ?? string.Empty
+                    });
+
+            var result = new List<DepositRow>();
+            var matchedLotteryKeys = new HashSet<(DateTime, string)>();
+
+            foreach (var r in zReports)
+            {
+                var (shiftDate, shift) = ResolveShiftFromZReport(r);
+                if (shiftDate < start || shiftDate > end) continue;
+
+                var metrics = ZReportReceiptFormatter.CalculateZReportMetrics(
+                    r.CashTotal,
+                    r.SalesSummaryJson,
+                    r.BanquetSummaryJson,
+                    r.ItemTotalsJson,
+                    liquorItems,
+                    posTokens);
+
+                decimal envelope = 0m;
+                if (!matchedLotteryKeys.Contains((shiftDate, shift)) &&
+                    envelopeByDateShift.TryGetValue((shiftDate, shift), out var lottoInfo))
+                {
+                    envelope = lottoInfo.EnvelopeAmount;
+                    matchedLotteryKeys.Add((shiftDate, shift));
+                }
+
+                correctionsByReportId.TryGetValue(r.Id, out var corr);
+
+                result.Add(new DepositRow
+                {
+                    PosZReportId = r.Id,
+                    ShiftDate = shiftDate,
+                    Shift = shift,
+                    Bartender = r.BartenderName ?? string.Empty,
+                    Terminal = r.TerminalName ?? string.Empty,
+                    FoodSnackTotal = metrics.FoodSnackTotal,
+                    LiquorTotal = metrics.LiquorTotal,
+                    FoodTaxAmount = CalculateTax(metrics.FoodSnackTotal, _foodTaxRate),
+                    LiquorTaxAmount = CalculateTax(metrics.LiquorTotal, _liquorTaxRate),
+                    RawCashTotal = r.CashTotal,
+                    PayoutTotal = metrics.PayoutTotal,
+                    OriginalCashInDrawer = metrics.CashInDrawer,
+                    CorrectedCashInDrawer = corr?.CorrectedCashAmount,
+                    OriginalLotteryEnvelopeAmount = envelope,
+                    CorrectedLotteryEnvelopeAmount = corr?.CorrectedLotteryEnvelopeAmount,
+                    CorrectionUpdatedBy = corr?.UpdatedBy,
+                    HasZReport = true
+                });
+            }
+
+            // Include any Lottery Envelope Drops for shifts that don't have a Z-Report
+            foreach (var kvp in envelopeByDateShift)
+            {
+                if (!matchedLotteryKeys.Contains(kvp.Key) && kvp.Value.EnvelopeAmount > 0)
+                {
+                    correctionsByDateShift.TryGetValue((kvp.Key.Item1.Date, kvp.Key.Item2), out var corr);
+                    result.Add(new DepositRow
+                    {
+                        ShiftDate = kvp.Key.Item1,
+                        Shift = kvp.Key.Item2,
+                        Bartender = kvp.Value.EmployeeName,
+                        OriginalLotteryEnvelopeAmount = kvp.Value.EnvelopeAmount,
+                        CorrectedLotteryEnvelopeAmount = corr?.CorrectedLotteryEnvelopeAmount,
+                        CorrectedCashInDrawer = corr?.CorrectedCashAmount,
+                        CorrectionUpdatedBy = corr?.UpdatedBy
+                    });
+                }
+            }
+
+            _rows = result
+                .OrderByDescending(r => r.ShiftDate)
+                .ThenBy(r => r.Shift == "Day" ? 0 : 1)
+                .ToList();
+        }
+        finally
+        {
+            _isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private static decimal CalculateTax(decimal total, decimal ratePercent)
+    {
+        if (total <= 0 || ratePercent <= 0) return 0m;
+        return Math.Round(total * (ratePercent / 100m), 2, MidpointRounding.AwayFromZero);
+    }
+
+    private async Task LoadTaxSettingsAsync(GfcDbContext db)
+    {
+        var keys = new[] { FoodTaxKey, LiquorTaxKey };
+        var settings = await db.StudioSettings.AsNoTracking()
+            .Where(s => keys.Contains(s.SettingKey))
+            .ToDictionaryAsync(s => s.SettingKey, s => s.SettingValue);
+
+        if (settings.TryGetValue(FoodTaxKey, out var foodVal) && decimal.TryParse(foodVal, NumberStyles.Any, CultureInfo.InvariantCulture, out var fRate))
+            _foodTaxRate = fRate;
+        if (settings.TryGetValue(LiquorTaxKey, out var liquorVal) && decimal.TryParse(liquorVal, NumberStyles.Any, CultureInfo.InvariantCulture, out var lRate))
+            _liquorTaxRate = lRate;
+    }
+
+    private void OpenTaxSettingsModal()
+    {
+        _editFoodTaxRate = _foodTaxRate;
+        _editLiquorTaxRate = _liquorTaxRate;
+        _showTaxModal = true;
+    }
+
+    private async Task SaveTaxSettingsAsync()
+    {
+        _isSavingTax = true;
+        try
+        {
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var username = authState.User.Identity?.Name ?? "System";
+
+            await using var db = await DbFactory.CreateDbContextAsync();
+            await UpsertSettingAsync(db, FoodTaxKey, _editFoodTaxRate.ToString(CultureInfo.InvariantCulture), "decimal", "MA Food & Snacks tax rate (%)", username);
+            await UpsertSettingAsync(db, LiquorTaxKey, _editLiquorTaxRate.ToString(CultureInfo.InvariantCulture), "decimal", "MA Liquor & Drinks tax rate (%)", username);
+            await db.SaveChangesAsync();
+
+            _foodTaxRate = _editFoodTaxRate;
+            _liquorTaxRate = _editLiquorTaxRate;
+
+            foreach (var row in _rows)
+            {
+                row.FoodTaxAmount = CalculateTax(row.FoodSnackTotal, _foodTaxRate);
+                row.LiquorTaxAmount = CalculateTax(row.LiquorTotal, _liquorTaxRate);
+            }
+
+            _showTaxModal = false;
+        }
+        finally
+        {
+            _isSavingTax = false;
+        }
+    }
+
+    private static async Task UpsertSettingAsync(GfcDbContext db, string key, string value, string type, string description, string username)
+    {
+        var existing = await db.StudioSettings.FirstOrDefaultAsync(s => s.SettingKey == key);
+        if (existing != null)
+        {
+            existing.SettingValue = value;
+            existing.UpdatedAt = DateTime.UtcNow;
+            existing.UpdatedBy = username;
+        }
+        else
+        {
+            db.StudioSettings.Add(new StudioSetting
+            {
+                SettingKey = key,
+                SettingValue = value,
+                SettingType = type,
+                Description = description,
+                UpdatedAt = DateTime.UtcNow,
+                UpdatedBy = username
+            });
+        }
+    }
+
+    private void OpenCorrectionModal(DepositRow row)
+    {
+        _editingRow = row;
+        _editCashAmount = row.CashInDrawer;
+        _editEnvelopeAmount = row.LotteryEnvelopeAmount;
+        _confirmingCorrection = false;
+        _confirmingReset = false;
+    }
+
+    private void CloseCorrectionModal()
+    {
+        _editingRow = null;
+        _confirmingCorrection = false;
+        _confirmingReset = false;
+    }
+
+    private async Task SaveCorrectionAsync()
+    {
+        if (_editingRow == null) return;
+        _isSavingCorrection = true;
+        try
+        {
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var username = authState.User.Identity?.Name ?? "System";
+
+            decimal? correctedCash = _editCashAmount != _editingRow.OriginalCashInDrawer ? _editCashAmount : null;
+            decimal? correctedEnv = _editEnvelopeAmount != _editingRow.OriginalLotteryEnvelopeAmount ? _editEnvelopeAmount : null;
+
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var existing = _editingRow.PosZReportId.HasValue
+                ? await db.ShiftDepositCorrections.FirstOrDefaultAsync(c => c.PosZReportId == _editingRow.PosZReportId.Value)
+                : await db.ShiftDepositCorrections.FirstOrDefaultAsync(c => c.PosZReportId == null && c.ShiftDate == _editingRow.ShiftDate.Date && c.Shift == _editingRow.Shift);
+
+            if (!correctedCash.HasValue && !correctedEnv.HasValue)
+            {
+                if (existing != null)
+                {
+                    db.ShiftDepositCorrections.Remove(existing);
+                }
+            }
+            else if (existing != null)
+            {
+                existing.OriginalCashAmount = _editingRow.OriginalCashInDrawer;
+                existing.CorrectedCashAmount = correctedCash;
+                existing.OriginalLotteryEnvelopeAmount = _editingRow.OriginalLotteryEnvelopeAmount;
+                existing.CorrectedLotteryEnvelopeAmount = correctedEnv;
+                existing.UpdatedBy = username;
+                existing.UpdatedAt = DateTime.UtcNow;
+            }
+            else
+            {
+                db.ShiftDepositCorrections.Add(new ShiftDepositCorrection
+                {
+                    PosZReportId = _editingRow.PosZReportId,
+                    ShiftDate = _editingRow.ShiftDate.Date,
+                    Shift = _editingRow.Shift,
+                    OriginalCashAmount = _editingRow.OriginalCashInDrawer,
+                    CorrectedCashAmount = correctedCash,
+                    OriginalLotteryEnvelopeAmount = _editingRow.OriginalLotteryEnvelopeAmount,
+                    CorrectedLotteryEnvelopeAmount = correctedEnv,
+                    UpdatedBy = username,
+                    UpdatedAt = DateTime.UtcNow
+                });
+            }
+
+            await db.SaveChangesAsync();
+
+            _editingRow.CorrectedCashInDrawer = correctedCash;
+            _editingRow.CorrectedLotteryEnvelopeAmount = correctedEnv;
+            _editingRow.CorrectionUpdatedBy = username;
+            CloseCorrectionModal();
+        }
+        finally
+        {
+            _isSavingCorrection = false;
+        }
+    }
+
+    private async Task ResetCorrectionAsync()
+    {
+        if (_editingRow == null) return;
+        _isSavingCorrection = true;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var existing = _editingRow.PosZReportId.HasValue
+                ? await db.ShiftDepositCorrections.FirstOrDefaultAsync(c => c.PosZReportId == _editingRow.PosZReportId.Value)
+                : await db.ShiftDepositCorrections.FirstOrDefaultAsync(c => c.PosZReportId == null && c.ShiftDate == _editingRow.ShiftDate.Date && c.Shift == _editingRow.Shift);
+
+            if (existing != null)
+            {
+                db.ShiftDepositCorrections.Remove(existing);
+                await db.SaveChangesAsync();
+            }
+
+            _editingRow.CorrectedCashInDrawer = null;
+            _editingRow.CorrectedLotteryEnvelopeAmount = null;
+            _editingRow.CorrectionUpdatedBy = null;
+            CloseCorrectionModal();
+        }
+        finally
+        {
+            _isSavingCorrection = false;
+        }
+    }
+
+    private async Task PrintReportAsync()
+    {
+        await JSRuntime.InvokeVoidAsync("window.print");
+    }
+}

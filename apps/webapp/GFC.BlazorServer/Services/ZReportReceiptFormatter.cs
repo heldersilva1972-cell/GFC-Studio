@@ -105,6 +105,229 @@ namespace GFC.BlazorServer.Services
             public decimal Price { get; set; }
         }
 
+        public class ZReportMetrics
+        {
+            public decimal FoodSnackTotal { get; set; }
+            public decimal LiquorTotal { get; set; }
+            public decimal PayoutTotal { get; set; }
+            public decimal CashInDrawer { get; set; }
+            public List<(string Label, decimal Amount)> PayoutItems { get; set; } = new();
+        }
+
+        /// <summary>
+        /// Computes category totals, payouts, and net cash in drawer for a Z-Report using the same rules as the thermal receipt.
+        /// </summary>
+        public static ZReportMetrics CalculateZReportMetrics(
+            decimal cashTotal,
+            string? salesSummaryJson,
+            string? banquetSummaryJson,
+            string? itemTotalsJson = null,
+            IEnumerable<LiquorItem>? dbItems = null,
+            IEnumerable<PosToken>? dbTokens = null,
+            decimal? payoutTotalParam = null)
+        {
+            Dictionary<string, int> salesSummary = new();
+            try { salesSummary = JsonSerializer.Deserialize<Dictionary<string, int>>(salesSummaryJson ?? "{}") ?? new(); } catch { }
+
+            Dictionary<string, decimal> itemTotals = new();
+            try { itemTotals = JsonSerializer.Deserialize<Dictionary<string, decimal>>(itemTotalsJson ?? "{}") ?? new(); } catch { }
+
+            List<BanquetShiftReportDto> banquetSummary = new();
+            try { banquetSummary = JsonSerializer.Deserialize<List<BanquetShiftReportDto>>(banquetSummaryJson ?? "[]") ?? new(); } catch { }
+
+            decimal payoutTotal = 0;
+            var payoutItems = new List<(string Label, decimal Amount)>();
+            var regularSalesSummary = new Dictionary<string, int>(salesSummary);
+
+            if (regularSalesSummary.ContainsKey("NO SALE (Drawer Open)"))
+            {
+                regularSalesSummary.Remove("NO SALE (Drawer Open)");
+            }
+
+            foreach (var kvp in salesSummary)
+            {
+                if (kvp.Key.StartsWith("PAYOUT:", StringComparison.OrdinalIgnoreCase) || kvp.Key.Equals("PAYOUT", StringComparison.OrdinalIgnoreCase))
+                {
+                    decimal amt = 0;
+                    string cat = "EXPENSE";
+                    string desc = "";
+
+                    if (itemTotals.TryGetValue(kvp.Key, out var exactAmt) && exactAmt > 0)
+                    {
+                        amt = exactAmt;
+                    }
+
+                    var parts = kvp.Key.Split(':');
+                    if (parts.Length > 1 && !string.IsNullOrWhiteSpace(parts[1]))
+                    {
+                        cat = parts[1].Trim();
+                    }
+                    if (parts.Length > 2 && !string.IsNullOrWhiteSpace(parts[2]))
+                    {
+                        desc = parts[2].Trim();
+                    }
+
+                    if (amt == 0 && parts.Length >= 4 && int.TryParse(parts[3], out var amountCents) && amountCents > 0)
+                    {
+                        amt = amountCents / 100m;
+                    }
+                    else if (amt == 0 && parts.Length >= 3 && decimal.TryParse(parts[2], out var parsedAmt) && parsedAmt > 0)
+                    {
+                        amt = parsedAmt;
+                        desc = "";
+                    }
+                    else if (amt == 0 && parts.Length >= 2 && decimal.TryParse(parts[1], out var directAmt) && directAmt > 0)
+                    {
+                        amt = directAmt;
+                        cat = "EXPENSE";
+                    }
+                    else if (amt == 0 && parts.Length > 1 && int.TryParse(parts[^1], out var lastCents) && lastCents > 0)
+                    {
+                        amt = lastCents / 100m;
+                    }
+
+                    if (amt > 0)
+                    {
+                        payoutTotal += amt;
+                        var payLabel = string.IsNullOrEmpty(desc) ? cat : $"{cat} ({desc})";
+                        payoutItems.Add((payLabel, amt));
+                    }
+                    regularSalesSummary.Remove(kvp.Key);
+                }
+            }
+
+            if (payoutTotalParam.HasValue && payoutTotalParam.Value > payoutTotal)
+            {
+                payoutTotal = payoutTotalParam.Value;
+            }
+
+            foreach (var b in banquetSummary.Where(b => b.EventType == "PrePaid"))
+            {
+                foreach (var item in b.ItemSummary)
+                {
+                    if (regularSalesSummary.ContainsKey(item.Key))
+                    {
+                        regularSalesSummary[item.Key] -= item.Value;
+                        if (regularSalesSummary[item.Key] <= 0)
+                            regularSalesSummary.Remove(item.Key);
+                    }
+                }
+            }
+
+            var depositKeys = regularSalesSummary.Keys
+                .Where(k => k.StartsWith("TAB DEPOSIT:") || k.StartsWith("INITIAL DEPOSIT:") || k.StartsWith("DEPOSIT CORRECTION:"))
+                .ToList();
+            foreach (var k in depositKeys) regularSalesSummary.Remove(k);
+
+            var itemList = dbItems?.ToList() ?? new List<LiquorItem>();
+            var tokenList = dbTokens?.ToList() ?? new List<PosToken>();
+
+            decimal foodSnackTotal = 0;
+            decimal liquorTotal = 0;
+
+            foreach (var kvp in regularSalesSummary)
+            {
+                var cleanKey = kvp.Key;
+                if (cleanKey.StartsWith("TALLY: ", StringComparison.OrdinalIgnoreCase)) cleanKey = cleanKey.Substring(7).Trim();
+                if (cleanKey.StartsWith("DONATED: ", StringComparison.OrdinalIgnoreCase)) cleanKey = cleanKey.Substring(9).Trim();
+                if (cleanKey.EndsWith(" (CREDITED)")) cleanKey = cleanKey.Replace(" (CREDITED)", "");
+                bool isTokenSale = cleanKey.Contains(" (TOKEN SALE)");
+                if (isTokenSale) cleanKey = cleanKey.Replace(" (TOKEN SALE)", "");
+                bool isTokenRedeemed = cleanKey.Contains(" (TOKEN REDEEMED)");
+                if (isTokenRedeemed) cleanKey = cleanKey.Replace(" (TOKEN REDEEMED)", "");
+                bool isDartsRound = cleanKey.Contains("(DARTS", StringComparison.OrdinalIgnoreCase) || kvp.Key.Contains("(DARTS", StringComparison.OrdinalIgnoreCase);
+
+                var product = itemList.FirstOrDefault(i => i.Name != null && i.Name.Equals(cleanKey, StringComparison.OrdinalIgnoreCase));
+                if (product == null && cleanKey.Contains(" (") && cleanKey.EndsWith(")"))
+                {
+                    int openIdx = cleanKey.IndexOf(" (");
+                    string baseName = cleanKey.Substring(0, openIdx).Trim();
+                    product = itemList.FirstOrDefault(i => i.Name != null && i.Name.Equals(baseName, StringComparison.OrdinalIgnoreCase));
+                    if (product == null)
+                    {
+                        string innerName = cleanKey.Substring(openIdx + 2, cleanKey.Length - openIdx - 3).Trim();
+                        product = itemList.FirstOrDefault(i => i.Name != null && i.Name.Equals(innerName, StringComparison.OrdinalIgnoreCase));
+                    }
+                }
+                var category = product?.Category;
+                if (isDartsRound) category = "DARTS ROUND";
+                else if (kvp.Key.StartsWith("TAB DEPOSIT:")) category = "DEPOSITS";
+                else if (category == null && (kvp.Key.Contains("TOKEN CREDIT") || kvp.Key.Contains("(TOKEN REDEEMED)") || kvp.Key.Contains("TOKEN"))) category = "TOKENS";
+                else if (isTokenRedeemed || kvp.Key.Contains("(TOKEN REDEEMED)") || kvp.Key.Contains("TOKEN REDEEMED")) category = "TOKENS";
+
+                decimal lineTotal = 0;
+                if (isDartsRound)
+                {
+                    lineTotal = 0m;
+                }
+                else if (itemTotals.TryGetValue(kvp.Key, out var exactTotal))
+                {
+                    lineTotal = exactTotal;
+                }
+                else
+                {
+                    decimal price = 0;
+                    if (isTokenRedeemed || kvp.Key.Contains("(TOKEN REDEEMED)") || kvp.Key.Contains("TOKEN REDEEMED"))
+                    {
+                        price = 0;
+                    }
+                    else if (isTokenSale || kvp.Key.Contains("(TOKEN SALE)") || kvp.Key.Contains("TOKEN SALE"))
+                    {
+                        var tokenMatch = tokenList.OrderByDescending(t => t.Name.Length)
+                            .FirstOrDefault(t => cleanKey.StartsWith(t.Name, StringComparison.OrdinalIgnoreCase) || kvp.Key.StartsWith(t.Name, StringComparison.OrdinalIgnoreCase));
+                        if (tokenMatch != null) price = tokenMatch.SalePrice;
+                        else if (product != null) price = (product.RetailPrice > 0) ? product.RetailPrice : product.CurrentPrice;
+                    }
+                    else
+                    {
+                        if (product != null)
+                        {
+                            price = (product.RetailPrice > 0) ? product.RetailPrice : product.CurrentPrice;
+                        }
+                        if (price == 0 && (kvp.Key.Contains("TOKEN") || kvp.Key.Contains("Token")))
+                        {
+                            var tokenMatch = tokenList.OrderByDescending(t => t.Name.Length)
+                                .FirstOrDefault(t => cleanKey.StartsWith(t.Name, StringComparison.OrdinalIgnoreCase) || kvp.Key.StartsWith(t.Name, StringComparison.OrdinalIgnoreCase));
+                            if (tokenMatch != null) price = tokenMatch.SalePrice;
+                        }
+                    }
+
+                    if (kvp.Key.StartsWith("> ") && kvp.Key.Contains(" TOKEN CREDIT FOR "))
+                    {
+                        var tokenPart = kvp.Key.Substring(2, kvp.Key.IndexOf(" TOKEN CREDIT FOR ") - 2).Trim();
+                        var token = tokenList.FirstOrDefault(t => t.Name.Equals(tokenPart, StringComparison.OrdinalIgnoreCase));
+                        if (token != null) price = -(token.CreditValue ?? token.SalePrice);
+                    }
+                    lineTotal = price * kvp.Value;
+                }
+
+                var itemCat = (category ?? "MISC").ToUpper();
+                var itemNameLower = kvp.Key.ToLower();
+                int effectiveGroup = isDartsRound ? 3 : (product?.ZReportGroup ?? 0);
+
+                if (effectiveGroup == 1) foodSnackTotal += lineTotal;
+                else if (effectiveGroup == 2) liquorTotal += lineTotal;
+                else if (effectiveGroup == 3) { /* Excluded */ }
+                else if (itemCat == "FOOD" || itemCat == "CANDY" || itemCat == "SNACK" || itemCat == "SNACKS" || itemCat == "NON-ALCOHOLIC" || itemCat == "BEVERAGE" || itemCat == "BEVERAGES" || itemCat == "SODA" || itemCat == "WATER" || itemNameLower.Contains("soda") || itemNameLower.Contains("water") || itemNameLower.Contains("redbull") || itemNameLower.Contains("red bull"))
+                {
+                    foodSnackTotal += lineTotal;
+                }
+                else
+                {
+                    liquorTotal += lineTotal;
+                }
+            }
+
+            return new ZReportMetrics
+            {
+                FoodSnackTotal = foodSnackTotal,
+                LiquorTotal = liquorTotal,
+                PayoutTotal = payoutTotal,
+                CashInDrawer = cashTotal - payoutTotal,
+                PayoutItems = payoutItems
+            };
+        }
+
         public static string BuildZReportReceiptText(
             Guid id,
             DateTime timestamp,
@@ -355,34 +578,9 @@ namespace GFC.BlazorServer.Services
 
             AppendLine(sb, "CASH IN DRAWER", $"{(cashTotal - payoutTotal):C}");
 
-            // Category Summaries
-            decimal foodSnackTotal = 0;
-            decimal liquorTotal = 0;
-            foreach (var group in groupedRegular)
-            {
-                foreach (var item in group)
-                {
-                    var itemCat = item.Category.ToUpper();
-                    var itemNameLower = item.Name.ToLower();
-
-                    int effectiveGroup = item.ZReportGroup;
-
-                    if (effectiveGroup == 1) foodSnackTotal += item.Total;
-                    else if (effectiveGroup == 2) liquorTotal += item.Total;
-                    else if (effectiveGroup == 3) { /* Excluded */ }
-                    else
-                    {
-                        if (itemCat == "FOOD" || itemCat == "CANDY" || itemCat == "SNACK" || itemCat == "SNACKS" || itemCat == "NON-ALCOHOLIC" || itemCat == "BEVERAGE" || itemCat == "BEVERAGES" || itemCat == "SODA" || itemCat == "WATER" || itemNameLower.Contains("soda") || itemNameLower.Contains("water") || itemNameLower.Contains("redbull") || itemNameLower.Contains("red bull"))
-                        {
-                            foodSnackTotal += item.Total;
-                        }
-                        else
-                        {
-                            liquorTotal += item.Total;
-                        }
-                    }
-                }
-            }
+            var metrics = CalculateZReportMetrics(cashTotal, salesSummaryJson, banquetSummaryJson, itemTotalsJson, dbItems, dbTokens, payoutTotalParam);
+            decimal foodSnackTotal = metrics.FoodSnackTotal;
+            decimal liquorTotal = metrics.LiquorTotal;
 
             AppendSectionHeader(sb, "CATEGORY SUMMARIES");
             AppendBlank(sb);

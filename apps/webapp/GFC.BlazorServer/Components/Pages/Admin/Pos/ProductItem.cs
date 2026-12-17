@@ -23,5 +23,6 @@ namespace GFC.BlazorServer.Components.Pages.Admin.Pos
         public decimal? UpstairsPrice { get; set; }
         public bool IsUpstairsPrice { get; set; }
         public decimal? BaseMemberPrice { get; set; }
+        public bool IsMensChristmasDiscount { get; set; }
     }
 }

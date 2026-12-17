@@ -336,6 +336,11 @@ public class PosTerminalService : IPosTerminalService, IDisposable
                                             audit.GeneralCompsValue += compValue;
                                         }
                                     }
+                                    else if (i.IsMensChristmasDiscount && i.OriginalPrice > effectivePrice)
+                                    {
+                                        audit.MensChristmasDiscountsCount += i.Quantity;
+                                        audit.MensChristmasDiscountsValue += (i.OriginalPrice - effectivePrice) * i.Quantity;
+                                    }
 
                                     if (!audit.ItemSummary.ContainsKey(i.Name)) audit.ItemSummary[i.Name] = 0;
                                     if (!audit.ItemTotals.ContainsKey(i.Name)) audit.ItemTotals[i.Name] = 0;

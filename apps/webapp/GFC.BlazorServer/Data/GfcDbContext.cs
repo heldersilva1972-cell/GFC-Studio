@@ -176,6 +176,7 @@ public class GfcDbContext : DbContext
     public DbSet<GFC.Core.Models.Finance.FinancePaymentType> FinancePaymentTypes => Set<GFC.Core.Models.Finance.FinancePaymentType>();
     public DbSet<GFC.Core.Models.Finance.FinanceAuditLog> FinanceAuditLogs => Set<GFC.Core.Models.Finance.FinanceAuditLog>();
     public DbSet<GFC.Core.Models.Finance.LotteryWeeklySettlement> LotteryWeeklySettlements => Set<GFC.Core.Models.Finance.LotteryWeeklySettlement>();
+    public DbSet<GFC.Core.Models.Finance.ShiftDepositCorrection> ShiftDepositCorrections => Set<GFC.Core.Models.Finance.ShiftDepositCorrection>();
 
     // BINGO
     public DbSet<BingoSession> BingoSessions => Set<BingoSession>();

@@ -1275,6 +1275,13 @@ builder.Services.AddScoped<ISecurityNotificationService, SecurityNotificationSer
                                 VALUES ('Income', '/finance/income', 'Unified income streams overview and shift audit warnings', 'FINANCE', 0, 1, 15);
                             END
 
+                            -- Register Deposits Page under FINANCE category
+                            IF NOT EXISTS (SELECT * FROM AppPages WHERE PageRoute = '/finance/deposits')
+                            BEGIN
+                                INSERT INTO AppPages (PageName, PageRoute, Description, Category, RequiresAdmin, IsActive, DisplayOrder)
+                                VALUES ('Deposits', '/finance/deposits', 'Shift sales deposits, Z-report category totals, payouts, and lottery envelope drops', 'FINANCE', 0, 1, 16);
+                            END
+
                             -- Cleanup legacy GFC Connect placeholders
                             DELETE FROM UserPagePermissions 
                             WHERE PageId IN (
@@ -1882,6 +1889,33 @@ builder.Services.AddScoped<ISecurityNotificationService, SecurityNotificationSer
                 catch (Exception ex)
                 {
                     Console.WriteLine($"Error auto-creating PosCustomerAnnouncements table: {ex.Message}");
+                }
+
+                // [AUTO-FIX 16B] Auto-create ShiftDepositCorrections table if missing
+                try
+                {
+                    var depositCorrectionsSql = @"
+                        IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'ShiftDepositCorrections')
+                        BEGIN
+                            CREATE TABLE [dbo].[ShiftDepositCorrections] (
+                                [Id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                                [PosZReportId] UNIQUEIDENTIFIER NULL,
+                                [ShiftDate] DATETIME2(7) NOT NULL,
+                                [Shift] NVARCHAR(20) NOT NULL,
+                                [OriginalCashAmount] DECIMAL(18,2) NULL,
+                                [CorrectedCashAmount] DECIMAL(18,2) NULL,
+                                [OriginalLotteryEnvelopeAmount] DECIMAL(18,2) NULL,
+                                [CorrectedLotteryEnvelopeAmount] DECIMAL(18,2) NULL,
+                                [UpdatedBy] NVARCHAR(100) NOT NULL,
+                                [UpdatedAt] DATETIME2(7) NOT NULL DEFAULT SYSUTCDATETIME()
+                            );
+                        END
+                    ";
+                    db.Database.ExecuteSqlRaw(depositCorrectionsSql);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Error auto-creating ShiftDepositCorrections table: {ex.Message}");
                 }
 
                 // [AUTO-FIX 17] Ensure PosTerminals table has AppVersion and LastUpdatedAt columns
