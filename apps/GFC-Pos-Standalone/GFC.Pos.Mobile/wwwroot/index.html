@@ -142,18 +142,21 @@
         // [CARD-SCANNER] Global High-Performance Listener
         let cardBuffer = "";
         let lastKeyTime = 0;
+        let _gfcScannerInitialized = false;
+        let _gfcScannerDotNet = null;
         window.GfcCardScanner = {
             initialize: (dotnetObj) => {
+                _gfcScannerDotNet = dotnetObj;
+                if (_gfcScannerInitialized) return;
+                _gfcScannerInitialized = true;
                 window.addEventListener('keydown', (e) => {
                     const now = Date.now();
                     
                     // Hardware scanners type at < 50ms intervals. 
-                    // Humans type at > 100ms. Increased to 250ms for tablet compatibility.
-                    // If no input or textarea is focused, we increase the threshold to 2000ms
-                    // to accommodate system startup/reload CPU lag that queues key events.
+                    // Humans type at > 100ms. Keep 400ms max when no input is focused so a partial scan never merges with a retry.
                     const isInputFocused = document.activeElement && 
                         (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA');
-                    const timeoutThreshold = isInputFocused ? 250 : 2000;
+                    const timeoutThreshold = isInputFocused ? 250 : 400;
 
                     if (cardBuffer.length > 0 && (now - lastKeyTime) > timeoutThreshold) {
                         cardBuffer = ""; 
@@ -162,10 +165,10 @@
                     lastKeyTime = now;
 
                     if (e.key === 'Enter') {
-                        if (cardBuffer.length >= 5) { 
+                        if (cardBuffer.length >= 5 && _gfcScannerDotNet) { 
                             e.preventDefault();
                             console.log("[SCANNER] Card Detected:", cardBuffer.length, "digits");
-                            dotnetObj.invokeMethodAsync('OnCardScanned', cardBuffer);
+                            _gfcScannerDotNet.invokeMethodAsync('OnCardScanned', cardBuffer);
                         }
                         cardBuffer = "";
                     } else if (e.key.length === 1 && /[0-9]/.test(e.key)) {
@@ -175,10 +178,21 @@
             }
         };
 
-        // [IDLE-TRACKER] Global Activity Listener
+        // [IDLE-TRACKER] Global Activity Listener (throttled to avoid flooding Blazor JS-interop)
+        let _gfcIdleInitialized = false;
+        let _gfcIdleDotNet = null;
+        let _lastIdleSent = 0;
         window.GfcIdleTracker = {
             initialize: (dotnetObj) => {
-                const reset = () => dotnetObj.invokeMethodAsync('ResetIdleTimer');
+                _gfcIdleDotNet = dotnetObj;
+                if (_gfcIdleInitialized) return;
+                _gfcIdleInitialized = true;
+                const reset = () => {
+                    const now = Date.now();
+                    if (now - _lastIdleSent < 5000 || !_gfcIdleDotNet) return;
+                    _lastIdleSent = now;
+                    _gfcIdleDotNet.invokeMethodAsync('ResetIdleTimer');
+                };
                 ['mousedown', 'keydown', 'touchstart', 'scroll'].forEach(evt => 
                     window.addEventListener(evt, reset, { passive: true })
                 );

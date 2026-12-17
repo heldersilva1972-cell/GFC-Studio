@@ -798,7 +798,7 @@
     }
     
     /* SPEED OPTIMIZATION: Remove 300ms touch delay on mobile */
-    .product-card, .speed-pill, .btn-checkout, .btn-redeem, .filter-pill, .numpad-btn, .btn-quick-cash, .btn-remove, .numpad-key, .btn-options, .btn-shift, .btn-settings-icon {
+    button, .btn, [role="button"], .cart-item-wrapper, .product-card, .speed-pill, .btn-checkout, .btn-redeem, .filter-pill, .numpad-btn, .btn-quick-cash, .btn-remove, .numpad-key, .btn-options, .btn-shift, .btn-settings-icon {
         touch-action: manipulation !important;
         user-select: none !important;
     }
@@ -1253,7 +1253,11 @@
 
 @if (!string.IsNullOrEmpty(CurrentUserName))
 {
-    <div class="pos-container pos-display-@_displayProfile @(forceTrainingMode ? "training-mode" : "")" @onclick="DismissDisplayPopover">
+    <div class="pos-container pos-display-@_displayProfile @(forceTrainingMode ? "training-mode" : "")">
+        @if (_showDisplayPopover || _showSyncPopover)
+        {
+            <div style="position: fixed; inset: 0; z-index: 900; background: transparent;" @onclick="DismissDisplayPopover"></div>
+        }
         <header class="pos-header @(_isCorrectionMode ? "correction-mode" : "")">
         <div class="d-flex align-items-center">
             <span class="brand-text" @onclick="HandleBrandTap">GFC</span>
@@ -5563,7 +5567,9 @@
         <PosCartPanel @ref="_cartPanel"
                       CartItems="CartItems"
                       SelectedCartItem="SelectedCartItem"
+                      SelectedCartItemProvider="() => SelectedCartItem"
                       Subtotal="Subtotal"
+                      SubtotalProvider="() => Subtotal"
                       IsDartsModeActive="isDartsModeActive"
                       IsUpstairsModeActive="_isUpstairsModeActive"
                       EnableUpstairsPricingButton="_enableUpstairsPricingButton"
@@ -8514,7 +8520,7 @@
     }
     
     private DateTime _lastActivity = DateTime.Now;
-    private int _idleTimeoutMinutes = 5;
+    private int _idleTimeoutMinutes = 60;
 
     private decimal? CashReceived = null;
     private string CashInputString = "";
@@ -8749,25 +8755,23 @@
         PosService.MenuRefreshed += OnMenuRefreshed;
         PosService.EventIdRemapped += OnEventIdRemapped;
         
+        // [AUTO-REFRESH] Start auth polling and card scanner immediately so RFID login is ready right away
+        _ = StartAuthPolling();
+        var selfRef = DotNetObjectReference.Create(this);
+        await JSRuntime.InvokeVoidAsync("GfcCardScanner.initialize", selfRef);
+        await JSRuntime.InvokeVoidAsync("GfcIdleTracker.initialize", selfRef);
+
         await PosService.GetTotalPendingAsync();
         
         // Load Idle Settings
         var idleStored = await JSRuntime.InvokeAsync<string>("localStorage.getItem", "gfc_pos_idle_timeout");
+        if (int.TryParse(idleStored, out var parsedIdle)) _idleTimeoutMinutes = parsedIdle;
         var lastBarStored = await JSRuntime.InvokeAsync<string>("localStorage.getItem", "gfc_pos_show_last_sale_bar");
         if (!string.IsNullOrEmpty(lastBarStored)) _showLastSaleBar = bool.Parse(lastBarStored);
-
-        // [AUTO-REFRESH] Background poll for new users and security checks
-        _ = StartAuthPolling();
 
         // Populate Last Sale from Audit
         var audit = await PosService.GetShiftAuditAsync();
         _lastSale = audit.LatestSale;
-
-        // Initialize Activity Tracker
-        await JSRuntime.InvokeVoidAsync("GfcIdleTracker.initialize", DotNetObjectReference.Create(this));
-
-        // Initialize Card Scanner
-        await JSRuntime.InvokeVoidAsync("GfcCardScanner.initialize", DotNetObjectReference.Create(this));
 
         // [VERSION-AUDIT] Check if version upgraded since last boot
         try
@@ -10339,6 +10343,24 @@
         decimal creditValue = (_dynamicTokenMode && !_pendingTokenForCredit.AllowCreditUpgrade.GetValueOrDefault())
             ? (_tokenBlendedAverages.TryGetValue(_pendingTokenForCredit.Id, out var val) ? val : (_pendingTokenForCredit.Name.ToUpper().Contains("BEER") ? _legacyBeerTokenValue : _legacyMixedTokenValue))
             : (_pendingTokenForCredit.CreditValue ?? _pendingTokenForCredit.SalePrice);
+
+        if (creditValue <= 0 && _pendingTokenForCredit.AllowCreditUpgrade.GetValueOrDefault())
+        {
+            if (_pendingTokenForCredit.UpgradesFromTokenId.HasValue)
+            {
+                var baseToken = DbTokens.FirstOrDefault(t => t.Id == _pendingTokenForCredit.UpgradesFromTokenId.Value);
+                if (baseToken != null)
+                {
+                    creditValue = _dynamicTokenMode && _tokenBlendedAverages.TryGetValue(baseToken.Id, out var baseAvg)
+                        ? baseAvg
+                        : (baseToken.CreditValue ?? baseToken.SalePrice);
+                }
+            }
+            if (creditValue <= 0)
+            {
+                creditValue = _pendingTokenForCredit.Name.ToUpper().Contains("BEER") ? _legacyBeerTokenValue : _legacyMixedTokenValue;
+            }
+        }
         
         decimal threshold = _pendingTokenForCredit.Name.ToUpper().Contains("BEER") ? _legacyBeerTokenValue : _legacyMixedTokenValue;
         if (!_dynamicTokenMode) threshold = creditValue;
