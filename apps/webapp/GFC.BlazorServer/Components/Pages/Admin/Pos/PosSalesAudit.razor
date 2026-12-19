@@ -3729,17 +3729,30 @@
                                                 <span class="text-muted fw-bold small text-uppercase" style="font-size: 0.7rem;">RETIRED / DESTROYED:</span>
                                                 <span class="fw-black text-danger fs-5">@GetVintageSummaryTotals().Retired chips</span>
                                             </div>
+                                            <div class="border-end py-2"></div>
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span class="text-muted fw-bold small text-uppercase" style="font-size: 0.7rem;">EXPECTED STOCK (BAR):</span>
+                                                <span class="fw-black text-info fs-5">@(TokenYields.Sum(x => x.ExpectedPhysicalStock)) chips</span>
+                                                @if (TokenYields.Any(x => x.ExpectedPhysicalStock > 0))
+                                                {
+                                                    <span class="text-muted small fw-bold">
+                                                        (@string.Join(", ", TokenYields.Where(x => x.ExpectedPhysicalStock > 0).Select(x => $"{x.Token.Name}: {x.ExpectedPhysicalStock}")))
+                                                    </span>
+                                                }
+                                            </div>
                                         </div>
                                         <div class="d-flex gap-2">
                                             <button class="btn btn-sm btn-primary rounded-pill fw-bold shadow-sm px-3" @onclick="OpenAddBatchModal">
                                                 <i class="bi bi-plus-circle me-1"></i>ADD NEW YEAR BATCH
                                             </button>
-                                            <button class="btn btn-sm btn-outline-success rounded-pill fw-bold shadow-sm px-3" @onclick="OpenReplenishFromBatchModal">
-                                                <i class="bi bi-box-arrow-in-right me-1"></i>REPLENISH TOKEN CONTAINER FROM BATCH
-                                            </button>
-                                            <button class="btn btn-sm btn-outline-danger rounded-pill fw-bold shadow-sm px-3" @onclick="OpenRetireBatchModal">
-                                                <i class="bi bi-trash3 me-1"></i>RETIRE / REMOVE OLD CHIPS BY YEAR
-                                            </button>
+                                            @if (GetTokenVintageBatches().Any(b => b.StorageStock > 0))
+                                            {
+                                                <button class="btn btn-sm btn-outline-success rounded-pill fw-bold shadow-sm px-3"
+                                                        title="Replenish token container from batch storage"
+                                                        @onclick="OpenReplenishFromBatchModal">
+                                                    <i class="bi bi-box-arrow-in-right me-1"></i>REPLENISH TOKEN CONTAINER FROM BATCH
+                                                </button>
+                                            }
                                         </div>
                                     </div>
                                 </div>
@@ -3788,8 +3801,8 @@
                                                                 {
                                                                     <tr>
                                                                         <td class="ps-4 py-3">
-                                                                            <span class="badge bg-dark text-white fw-black px-2.5 py-1 rounded-pill" style="font-size: 0.82rem;">
-                                                                                <i class="bi bi-calendar-event me-1"></i>@batch.Year
+                                                                            <span class="badge @(batch.Year == 0 ? "bg-secondary-subtle text-secondary border border-secondary-subtle" : "bg-primary-subtle text-primary border border-primary-subtle") fw-black px-2.5 py-1 rounded-pill" style="font-size: 0.82rem;">
+                                                                                <i class="bi bi-calendar-event me-1"></i>@batch.DisplayYear
                                                                             </span>
                                                                         </td>
                                                                         <td class="py-3">
@@ -3818,9 +3831,17 @@
                                                                         </td>
                                                                         <td class="pe-4 text-end py-3">
                                                                             <div class="btn-group btn-group-sm">
-                                                                                <button class="btn btn-outline-success rounded-pill me-1 px-2.5" title="Replenish Token Container from this batch" @onclick="() => SelectBatchForReplenish(batch)">
-                                                                                    <i class="bi bi-plus-lg me-1"></i>Replenish
+                                                                                <button class="btn btn-outline-primary rounded-pill me-1 px-2.5" title="Add more chips to this batch" @onclick="() => SelectBatchForAdd(batch)">
+                                                                                    <i class="bi bi-plus-circle me-1"></i>Add
                                                                                 </button>
+                                                                                @if (batch.StorageStock > 0)
+                                                                                {
+                                                                                    <button class="btn btn-outline-success rounded-pill me-1 px-2.5"
+                                                                                            title="Replenish Token Container from this batch"
+                                                                                            @onclick="() => SelectBatchForReplenish(batch)">
+                                                                                        <i class="bi bi-plus-lg me-1"></i>Replenish
+                                                                                    </button>
+                                                                                }
                                                                                 <button class="btn btn-outline-danger rounded-pill px-2.5" title="Retire chips from this batch" @onclick="() => SelectBatchForRetire(batch)">
                                                                                     <i class="bi bi-trash3 me-1"></i>Retire Old
                                                                                 </button>
@@ -10032,8 +10053,8 @@
                     <div class="d-flex align-items-center gap-2">
                         <i class="bi bi-box-seam text-primary fs-4"></i>
                         <div>
-                            <h5 class="modal-title fw-black text-dark mb-0">ADD NEW TOKEN BATCH BY YEAR</h5>
-                            <div class="small text-muted">Record newly purchased or minted chips into storage stock</div>
+                            <h5 class="modal-title fw-black text-dark mb-0">@(_isAddingToExistingBatch ? $"ADD CHIPS TO {(_newBatchIsPre2026 ? "PRE-2026" : _newBatchYear.ToString())} BATCH" : "ADD NEW TOKEN BATCH BY YEAR")</h5>
+                            <div class="small text-muted">@(_isAddingToExistingBatch ? "Add more chips to this existing year batch (merges into the same row)" : "Record newly purchased or minted chips into storage stock")</div>
                         </div>
                     </div>
                     <button type="button" class="btn-close" @onclick='() => _showAddBatchModal = false'></button>
@@ -10041,7 +10062,7 @@
                 <div class="modal-body p-4">
                     <div class="mb-3">
                         <label class="form-label fw-bold text-dark small text-uppercase">1. Select Token Type</label>
-                        <select class="form-select fw-bold" @bind="_newBatchTokenName">
+                        <select class="form-select fw-bold" @bind="_newBatchTokenName" disabled="@_isAddingToExistingBatch">
                             @foreach (var tok in MasterTokens.Where(t => t.AllowCreditUpgrade != true))
                             {
                                 <option value="@tok.Name">@tok.Name (@tok.SalePrice.ToString("C"))</option>
@@ -10051,26 +10072,53 @@
 
                     <div class="mb-3">
                         <label class="form-label fw-bold text-dark small text-uppercase">2. Vintage / Purchase Year</label>
-                        <input type="number" class="form-control fw-bold" @bind="_newBatchYear" min="2020" max="2035" />
-                        <div class="form-text small">e.g. 2026, 2025. Stamped or designated batch year.</div>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" id="chkPre2026Batch" @bind="_newBatchIsPre2026" disabled="@_isAddingToExistingBatch" />
+                            <label class="form-check-label small fw-bold text-dark" for="chkPre2026Batch">Pre-2026 (Legacy / Unknown Original Year)</label>
+                        </div>
+                        <input type="number" class="form-control fw-bold" @bind="_newBatchYear" min="2020" max="2035" disabled="@(_newBatchIsPre2026 || _isAddingToExistingBatch)" />
+                        <div class="form-text small">e.g. 2026, 2025. Check Pre-2026 for older legacy chips with unknown original count.</div>
                     </div>
 
                     <div class="mb-3">
                         <label class="form-label fw-bold text-dark small text-uppercase">3. Quantity Acquired / Minted</label>
-                        <input type="number" class="form-control form-control-lg fw-black text-primary" @bind="_newBatchQuantity" min="1" />
-                        <div class="form-text small">Number of chips received from manufacturer or added into total supply.</div>
+                        <input type="number" class="form-control form-control-lg fw-black text-primary" @bind="_newBatchQuantity" min="0" placeholder="Enter quantity (0 or more)" disabled="@_confirmSaveNewBatch" />
+                        <div class="form-text small">Enter 0 to create a clean starting baseline when the original purchase count is unknown.</div>
                     </div>
 
                     <div class="mb-3">
                         <label class="form-label fw-bold text-dark small text-uppercase">4. Batch Notes / Invoice Ref (Optional)</label>
-                        <input type="text" class="form-control" placeholder="e.g. Red custom poker chips invoice #8841" @bind="_newBatchNotes" />
+                        <input type="text" class="form-control" placeholder="e.g. Red custom poker chips invoice #8841" @bind="_newBatchNotes" disabled="@_confirmSaveNewBatch" />
                     </div>
+
+                    @if (_confirmSaveNewBatch)
+                    {
+                        var confirmYearLabel = _newBatchIsPre2026 ? "Pre-2026" : _newBatchYear.ToString();
+                        <div class="alert alert-primary border rounded-3 mb-0 mt-2 d-flex align-items-start gap-2">
+                            <i class="bi bi-question-circle-fill fs-5 text-primary flex-shrink-0 mt-0.5"></i>
+                            <div class="small">
+                                <strong>Confirm Save:</strong> Add <strong>@(_newBatchQuantity ?? 0)</strong> chips to <strong>@confirmYearLabel — @_newBatchTokenName</strong>?
+                            </div>
+                        </div>
+                    }
                 </div>
                 <div class="modal-footer border-top py-3 bg-light">
-                    <button class="btn btn-light rounded-pill fw-bold px-4" @onclick='() => _showAddBatchModal = false'>CANCEL</button>
-                    <button class="btn btn-primary rounded-pill fw-black px-4 shadow-sm" @onclick="ExecuteSaveNewBatch">
-                        <i class="bi bi-check2-circle me-1"></i>SAVE BATCH TO INVENTORY
-                    </button>
+                    @if (_confirmSaveNewBatch)
+                    {
+                        <button class="btn btn-light rounded-pill fw-bold px-4" @onclick='() => _confirmSaveNewBatch = false'>BACK</button>
+                        <button class="btn btn-primary rounded-pill fw-black px-4 shadow-sm" @onclick="ExecuteSaveNewBatch">
+                            <i class="bi bi-check2-circle me-1"></i>CONFIRM &amp; SAVE
+                        </button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-light rounded-pill fw-bold px-4" @onclick='() => { _showAddBatchModal = false; _confirmSaveNewBatch = false; }'>CANCEL</button>
+                        <button class="btn btn-primary rounded-pill fw-black px-4 shadow-sm"
+                                disabled="@(!_newBatchQuantity.HasValue || _newBatchQuantity.Value < 0)"
+                                @onclick='() => _confirmSaveNewBatch = true'>
+                            <i class="bi bi-check2-circle me-1"></i>@(_isAddingToExistingBatch ? "ADD CHIPS TO BATCH" : "SAVE BATCH TO INVENTORY")
+                        </button>
+                    }
                 </div>
             </div>
         </div>
@@ -10108,7 +10156,7 @@
                             <select class="form-select fw-bold" @bind="_batchReplenishKey">
                                 @foreach (var b in availableBatches)
                                 {
-                                    <option value="@($"{b.Year}_{b.TokenName}")">@b.Year - @b.TokenName (@b.StorageStock chips available in storage)</option>
+                                    <option value="@($"{b.Year}_{b.TokenName}")">@b.DisplayYear - @b.TokenName (@b.StorageStock chips available in storage)</option>
                                 }
                             </select>
                         </div>
@@ -10163,31 +10211,63 @@
                         </div>
                     </div>
 
-                    <div class="mb-3">
-                        <label class="form-label fw-bold text-dark small text-uppercase">1. Select Vintage Year Batch</label>
-                        <select class="form-select fw-bold" @bind="_batchRetireKey">
-                            @foreach (var b in allBatches)
-                            {
-                                <option value="@($"{b.Year}_{b.TokenName}")">@b.Year - @b.TokenName (@b.ActiveInCirculation in circulation / @b.StorageStock in storage)</option>
-                            }
-                        </select>
-                    </div>
+                    @if (!_isRetiringSpecificBatch)
+                    {
+                        <div class="mb-3">
+                            <label class="form-label fw-bold text-dark small text-uppercase">1. Select Vintage Year Batch</label>
+                            <select class="form-select fw-bold" @bind="_batchRetireKey">
+                                @foreach (var b in allBatches)
+                                {
+                                    <option value="@($"{b.Year}_{b.TokenName}")">@b.DisplayYear - @b.TokenName (@b.ActiveInCirculation in circulation / @b.StorageStock in storage)</option>
+                                }
+                            </select>
+                        </div>
+                    }
+                    else
+                    {
+                        var selectedBatch = allBatches.FirstOrDefault(b => $"{b.Year}_{b.TokenName}" == _batchRetireKey);
+                        if (selectedBatch != null)
+                        {
+                            <div class="mb-3 p-2.5 rounded-3 bg-light border d-flex align-items-center justify-content-between">
+                                <span class="small fw-bold text-muted text-uppercase">Batch</span>
+                                <span class="fw-black text-dark">@selectedBatch.DisplayYear — @selectedBatch.TokenName</span>
+                            </div>
+                        }
+                    }
 
                     <div class="mb-3">
-                        <label class="form-label fw-bold text-dark small text-uppercase">2. Quantity of Old Chips Withdrawn / Destroyed</label>
-                        <input type="number" class="form-control form-control-lg fw-black text-danger" @bind="_batchRetireQuantity" min="1" />
+                        <label class="form-label fw-bold text-dark small text-uppercase">@(_isRetiringSpecificBatch ? "1." : "2.") Quantity of Old Chips Withdrawn / Destroyed</label>
+                        <input type="number" class="form-control form-control-lg fw-black text-danger" @bind="_batchRetireQuantity" min="1" placeholder="Enter quantity to retire" disabled="@_confirmSaveRetireBatch" />
                     </div>
 
-                    <div class="mb-3">
-                        <label class="form-label fw-bold text-dark small text-uppercase">3. Retirement Reason / Disposal Notes</label>
-                        <input type="text" class="form-control" placeholder="e.g. Scratched/damaged old chips thrown away" @bind="_batchRetireNotes" />
-                    </div>
+                    @if (_confirmSaveRetireBatch)
+                    {
+                        var confirmBatch = allBatches.FirstOrDefault(b => $"{b.Year}_{b.TokenName}" == _batchRetireKey);
+                        <div class="alert alert-danger border rounded-3 mb-0 mt-2 d-flex align-items-start gap-2">
+                            <i class="bi bi-exclamation-triangle-fill fs-5 text-danger flex-shrink-0 mt-0.5"></i>
+                            <div class="small">
+                                <strong>Confirm Retirement:</strong> Permanently retire <strong>@(_batchRetireQuantity ?? 0)</strong> old chips from <strong>@(confirmBatch != null ? $"{confirmBatch.DisplayYear} — {confirmBatch.TokenName}" : _batchRetireKey)</strong>? This will also lower the expected bar stock by @(_batchRetireQuantity ?? 0).
+                            </div>
+                        </div>
+                    }
                 </div>
                 <div class="modal-footer border-top py-3 bg-light">
-                    <button class="btn btn-light rounded-pill fw-bold px-4" @onclick='() => _showRetireBatchModal = false'>CANCEL</button>
-                    <button class="btn btn-danger rounded-pill fw-black px-4 shadow-sm" @onclick="ExecuteSaveRetireFromBatch">
-                        <i class="bi bi-trash3 me-1"></i>PERMANENTLY RETIRE CHIPS
-                    </button>
+                    @if (_confirmSaveRetireBatch)
+                    {
+                        <button class="btn btn-light rounded-pill fw-bold px-4" @onclick='() => _confirmSaveRetireBatch = false'>BACK</button>
+                        <button class="btn btn-danger rounded-pill fw-black px-4 shadow-sm" @onclick="ExecuteSaveRetireFromBatch">
+                            <i class="bi bi-trash3 me-1"></i>CONFIRM &amp; RETIRE
+                        </button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-light rounded-pill fw-bold px-4" @onclick='() => { _showRetireBatchModal = false; _confirmSaveRetireBatch = false; }'>CANCEL</button>
+                        <button class="btn btn-danger rounded-pill fw-black px-4 shadow-sm"
+                                disabled="@(!_batchRetireQuantity.HasValue || _batchRetireQuantity.Value <= 0)"
+                                @onclick='() => _confirmSaveRetireBatch = true'>
+                            <i class="bi bi-trash3 me-1"></i>PERMANENTLY RETIRE CHIPS
+                        </button>
+                    }
                 </div>
             </div>
         </div>
@@ -17145,6 +17225,7 @@
     public class TokenVintageBatchModel
     {
         public int Year { get; set; }
+        public string DisplayYear => Year == 0 ? "Pre-2026" : Year.ToString();
         public string TokenName { get; set; } = "";
         public int TotalAcquired { get; set; }
         public int TotalReplenished { get; set; }
@@ -17181,9 +17262,12 @@
     }
 
     private bool _showAddBatchModal = false;
+    private bool _isAddingToExistingBatch = false;
+    private bool _confirmSaveNewBatch = false;
     private string _newBatchTokenName = "Beer";
     private int _newBatchYear = DateTime.Today.Year;
-    private int _newBatchQuantity = 100;
+    private bool _newBatchIsPre2026 = false;
+    private int? _newBatchQuantity = null;
     private string _newBatchNotes = "";
 
     private bool _showReplenishFromBatchModal = false;
@@ -17192,22 +17276,44 @@
     private string _batchReplenishNotes = "";
 
     private bool _showRetireBatchModal = false;
+    private bool _isRetiringSpecificBatch = false;
+    private bool _confirmSaveRetireBatch = false;
     private string _batchRetireKey = "";
-    private int _batchRetireQuantity = 5;
+    private int? _batchRetireQuantity = null;
     private string _batchRetireNotes = "";
 
     private void OpenAddBatchModal()
     {
+        _isAddingToExistingBatch = false;
+        _confirmSaveNewBatch = false;
         _newBatchTokenName = MasterTokens.FirstOrDefault(t => t.AllowCreditUpgrade != true)?.Name ?? "Beer";
         _newBatchYear = DateTime.Today.Year;
-        _newBatchQuantity = 100;
+        _newBatchIsPre2026 = false;
+        _newBatchQuantity = null;
+        _newBatchNotes = "";
+        _showAddBatchModal = true;
+    }
+
+    private void SelectBatchForAdd(TokenVintageBatchModel batch)
+    {
+        _isAddingToExistingBatch = true;
+        _confirmSaveNewBatch = false;
+        bool isMixed = batch.TokenName.Contains("Mixed", StringComparison.OrdinalIgnoreCase);
+        _newBatchTokenName = MasterTokens.FirstOrDefault(t => t.AllowCreditUpgrade != true &&
+            (isMixed ? t.Name.Contains("MIXED", StringComparison.OrdinalIgnoreCase) : !t.Name.Contains("MIXED", StringComparison.OrdinalIgnoreCase)))?.Name ?? batch.TokenName;
+        _newBatchIsPre2026 = batch.Year == 0;
+        _newBatchYear = batch.Year == 0 ? DateTime.Today.Year : batch.Year;
+        _newBatchQuantity = null;
         _newBatchNotes = "";
         _showAddBatchModal = true;
     }
 
     private async Task ExecuteSaveNewBatch()
     {
-        if (_newBatchQuantity <= 0) return;
+        if (!_newBatchQuantity.HasValue || _newBatchQuantity.Value < 0) return;
+
+        int qty = _newBatchQuantity.Value;
+        var yearLabel = _newBatchIsPre2026 ? "Pre-2026" : _newBatchYear.ToString();
 
         using var db = DbFactory.CreateDbContext();
         var log = new TokenAuditLogEntry
@@ -17215,10 +17321,10 @@
             Timestamp = DateTime.Now,
             TokenName = _newBatchTokenName,
             ExpectedStock = 0,
-            ActualCount = _newBatchQuantity,
-            Variance = _newBatchQuantity,
+            ActualCount = qty,
+            Variance = qty,
             Status = "BATCH_ADDED",
-            Notes = $"Batch [{_newBatchYear} {_newBatchTokenName}]: Minted/Acquired {_newBatchQuantity} chips. {(_newBatchNotes)}".Trim(),
+            Notes = $"Batch [{yearLabel} {_newBatchTokenName}]: Minted/Acquired {qty} chips. {(_newBatchNotes)}".Trim(),
             PerformedBy = _currentUser?.Username ?? "Manager"
         };
         db.TokenAuditLogs.Add(log);
@@ -17226,6 +17332,7 @@
 
         await CalculateLifetimeTokens(db);
         await CalculateTokenAnalysis(db);
+        _confirmSaveNewBatch = false;
         _showAddBatchModal = false;
         StateHasChanged();
     }
@@ -17261,6 +17368,7 @@
         
         var parts = _batchReplenishKey.Split('_');
         int year = parts.Length > 0 && int.TryParse(parts[0], out var y) ? y : DateTime.Today.Year;
+        string yearLabel = year == 0 ? "Pre-2026" : $"Year {year}";
         string tokenName = parts.Length > 1 ? parts[1] : (_newBatchTokenName ?? "Beer");
 
         using var db = DbFactory.CreateDbContext();
@@ -17275,7 +17383,7 @@
             ActualCount = currentExpected + _batchReplenishQuantity,
             Variance = _batchReplenishQuantity,
             Status = "STOCK_REPLENISHED",
-            Notes = $"Replenished +{_batchReplenishQuantity} chips from Year {year} Batch into active bar container. {(_batchReplenishNotes)}".Trim(),
+            Notes = $"Replenished +{_batchReplenishQuantity} chips from {yearLabel} Batch into active bar container. {(_batchReplenishNotes)}".Trim(),
             PerformedBy = _currentUser?.Username ?? "Manager"
         };
         db.TokenAuditLogs.Add(log);
@@ -17289,35 +17397,40 @@
 
     private void OpenRetireBatchModal()
     {
+        _isRetiringSpecificBatch = false;
+        _confirmSaveRetireBatch = false;
         var first = GetTokenVintageBatches().FirstOrDefault();
         if (first != null)
         {
             _batchRetireKey = $"{first.Year}_{first.TokenName}";
-            _batchRetireQuantity = Math.Min(5, first.ActiveInCirculation > 0 ? first.ActiveInCirculation : 5);
         }
         else
         {
             _batchRetireKey = "";
-            _batchRetireQuantity = 5;
         }
+        _batchRetireQuantity = null;
         _batchRetireNotes = "";
         _showRetireBatchModal = true;
     }
 
     private void SelectBatchForRetire(TokenVintageBatchModel batch)
     {
+        _isRetiringSpecificBatch = true;
+        _confirmSaveRetireBatch = false;
         _batchRetireKey = $"{batch.Year}_{batch.TokenName}";
-        _batchRetireQuantity = Math.Min(5, batch.ActiveInCirculation > 0 ? batch.ActiveInCirculation : 5);
+        _batchRetireQuantity = null;
         _batchRetireNotes = "";
         _showRetireBatchModal = true;
     }
 
     private async Task ExecuteSaveRetireFromBatch()
     {
-        if (_batchRetireQuantity <= 0) return;
+        if (!_batchRetireQuantity.HasValue || _batchRetireQuantity.Value <= 0) return;
 
+        int qty = _batchRetireQuantity.Value;
         var parts = _batchRetireKey.Split('_');
         int year = parts.Length > 0 && int.TryParse(parts[0], out var y) ? y : DateTime.Today.Year;
+        string yearLabel = year == 0 ? "Pre-2026" : $"Year {year}";
         string tokenName = parts.Length > 1 ? parts[1] : (_newBatchTokenName ?? "Beer");
 
         using var db = DbFactory.CreateDbContext();
@@ -17329,10 +17442,10 @@
             Timestamp = DateTime.Now,
             TokenName = tokenName,
             ExpectedStock = currentExpected,
-            ActualCount = Math.Max(0, currentExpected - _batchRetireQuantity),
-            Variance = _batchRetireQuantity,
+            ActualCount = Math.Max(0, currentExpected - qty),
+            Variance = qty,
             Status = "OLD_TOKENS_RETIRED",
-            Notes = $"Retired/Removed {_batchRetireQuantity} old chips from Year {year} batch (Drawer baseline adjusted by -{_batchRetireQuantity}). {(_batchRetireNotes)}".Trim(),
+            Notes = $"Retired/Removed {qty} old chips from {yearLabel} batch (Drawer baseline adjusted by -{qty}). {(_batchRetireNotes)}".Trim(),
             PerformedBy = _currentUser?.Username ?? "Manager"
         };
         db.TokenAuditLogs.Add(log);
@@ -17340,6 +17453,7 @@
 
         await CalculateLifetimeTokens(db);
         await CalculateTokenAnalysis(db);
+        _confirmSaveRetireBatch = false;
         _showRetireBatchModal = false;
         StateHasChanged();
     }
@@ -17353,19 +17467,34 @@
 
         var dict = new Dictionary<string, TokenVintageBatchModel>(StringComparer.OrdinalIgnoreCase);
 
-        // Parse through all audit logs
+        // Parse through batch-relevant audit logs only
         foreach (var log in TokenAuditLogs)
         {
+            if (log.Status != "BATCH_ADDED" &&
+                log.Status != "STOCK_REPLENISHED" &&
+                log.Status != "OLD_TOKENS_RETIRED" &&
+                log.Status != "LEGACY_RETIRED")
+            {
+                continue;
+            }
+
             var rawToken = log.TokenName ?? "Beer";
             var tokenClean = rawToken.ToUpper().Contains("MIXED") ? "Mixed Drink" : "Beer";
             var note = log.Notes ?? "";
             
-            // Extract Year from note or default to log timestamp year
+            // Extract Year from note (check Pre-2026 before regex so it doesn't match "2026"), or default to log timestamp year
             int year = log.Timestamp.Year;
-            var matchYear = global::System.Text.RegularExpressions.Regex.Match(note, @"\b(202[0-9]|203[0-9])\b");
-            if (matchYear.Success && int.TryParse(matchYear.Value, out var parsedYear))
+            if (note.Contains("Pre-2026", StringComparison.OrdinalIgnoreCase))
             {
-                year = parsedYear;
+                year = 0;
+            }
+            else
+            {
+                var matchYear = global::System.Text.RegularExpressions.Regex.Match(note, @"\b(202[0-9]|203[0-9])\b");
+                if (matchYear.Success && int.TryParse(matchYear.Value, out var parsedYear))
+                {
+                    year = parsedYear;
+                }
             }
 
             var key = $"{year}_{tokenClean}";
@@ -17390,27 +17519,6 @@
             else if (log.Status == "OLD_TOKENS_RETIRED" || log.Status == "LEGACY_RETIRED")
             {
                 batch.TotalRetired += log.Variance;
-            }
-        }
-
-        // If no explicit batch added yet, synthesize initial baseline from master tokens
-        if (!dict.Any() && MasterTokens.Any())
-        {
-            foreach (var t in MasterTokens.Where(t => t.AllowCreditUpgrade != true))
-            {
-                var clean = t.Name.ToUpper().Contains("MIXED") ? "Mixed Drink" : "Beer";
-                var key = $"2026_{clean}";
-                if (!dict.ContainsKey(key))
-                {
-                    dict[key] = new TokenVintageBatchModel
-                    {
-                        Year = 2026,
-                        TokenName = clean,
-                        TotalAcquired = 100,
-                        TotalReplenished = 100,
-                        TotalRetired = 0
-                    };
-                }
             }
         }
 
