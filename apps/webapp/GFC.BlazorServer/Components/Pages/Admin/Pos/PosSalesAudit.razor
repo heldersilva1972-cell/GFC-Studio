@@ -2771,7 +2771,13 @@
                                     <div>
                                         <h4 class="fw-black mb-1 text-primary">TOKEN FINANCIAL & LIABILITY ANALYSIS</h4>
                                         <div class="d-flex align-items-center gap-2">
-                                            @if (TokenFilterMode == "LIFETIME")
+                                            @if (_tokenSubTab == "BATCHES_VINTAGE")
+                                            {
+                                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle fw-bold" style="font-size: 0.75rem;">
+                                                    <i class="bi bi-tags-fill me-1"></i>All Years (Unfiltered)
+                                                </span>
+                                            }
+                                            else if (TokenFilterMode == "LIFETIME")
                                             {
                                                 <span class="badge bg-dark text-white fw-bold" style="font-size: 0.75rem;">
                                                     <i class="bi bi-infinity me-1 text-warning"></i>Lifetime Token Data
@@ -2789,9 +2795,12 @@
                                                     <i class="bi bi-funnel-fill me-1"></i>Filtered Range
                                                 </span>
                                             }
-                                            <span class="badge bg-light text-dark border fw-bold" style="font-size: 0.75rem;">
-                                                <i class="bi bi-calendar-range me-1 text-primary"></i>Period: @StartDate.ToString("MMM dd, yyyy") - @EndDate.ToString("MMM dd, yyyy")
-                                            </span>
+                                            @if (_tokenSubTab != "BATCHES_VINTAGE")
+                                            {
+                                                <span class="badge bg-light text-dark border fw-bold" style="font-size: 0.75rem;">
+                                                    <i class="bi bi-calendar-range me-1 text-primary"></i>Period: @StartDate.ToString("MMM dd, yyyy") - @EndDate.ToString("MMM dd, yyyy")
+                                                </span>
+                                            }
                                         </div>
                                     </div>
                                     <div class="d-flex gap-2 align-items-center">
@@ -3354,9 +3363,15 @@
                                         <div class="col-md-4">
                                             <div class="p-3 bg-light rounded-4 border d-flex align-items-center justify-content-between">
                                                 <div>
+                                                    @{
+                                                        var sDrinkTotals = GetShiftDrinkTotals();
+                                                    }
                                                     <span class="text-muted fw-bold text-uppercase d-block" style="font-size: 0.65rem;">TOTAL SHIFT DRINK VALUE</span>
-                                                    <span class="fw-black text-danger fs-4">@GetShiftDrinkTotals().TotalCost.ToString("C")</span>
+                                                    <span class="fw-black text-danger fs-4">@sDrinkTotals.TotalCost.ToString("C")</span>
                                                     <span class="text-muted small ms-1">retail value</span>
+                                                    <div class="small text-muted fw-bold mt-0.5">
+                                                        Wholesale cost: <span class="text-dark">@sDrinkTotals.TotalWholesaleCost.ToString("C")</span>
+                                                    </div>
                                                 </div>
                                                 <div class="bg-danger bg-opacity-10 text-danger p-2.5 rounded-circle fs-5">
                                                     <i class="bi bi-cash-stack"></i>
@@ -10082,7 +10097,7 @@
 
                     <div class="mb-3">
                         <label class="form-label fw-bold text-dark small text-uppercase">3. Quantity Acquired / Minted</label>
-                        <input type="number" class="form-control form-control-lg fw-black text-primary" @bind="_newBatchQuantity" min="0" placeholder="Enter quantity (0 or more)" disabled="@_confirmSaveNewBatch" />
+                        <input type="number" class="form-control form-control-lg fw-black text-primary" @bind="_newBatchQuantity" @bind:event="oninput" min="0" placeholder="Enter quantity (0 or more)" disabled="@_confirmSaveNewBatch" />
                         <div class="form-text small">Enter 0 to create a clean starting baseline when the original purchase count is unknown.</div>
                     </div>
 
@@ -10237,7 +10252,7 @@
 
                     <div class="mb-3">
                         <label class="form-label fw-bold text-dark small text-uppercase">@(_isRetiringSpecificBatch ? "1." : "2.") Quantity of Old Chips Withdrawn / Destroyed</label>
-                        <input type="number" class="form-control form-control-lg fw-black text-danger" @bind="_batchRetireQuantity" min="1" placeholder="Enter quantity to retire" disabled="@_confirmSaveRetireBatch" />
+                        <input type="number" class="form-control form-control-lg fw-black text-danger" @bind="_batchRetireQuantity" @bind:event="oninput" min="1" placeholder="Enter quantity to retire" disabled="@_confirmSaveRetireBatch" />
                     </div>
 
                     @if (_confirmSaveRetireBatch)
@@ -19943,15 +19958,72 @@
         return "BEER";
     }
 
-    private (int AllPoured, int AllTokens, int BeerTokens, int MixedTokens, decimal TotalCost) GetShiftDrinkTotals()
+    private (int AllPoured, int AllTokens, int BeerTokens, int MixedTokens, decimal TotalCost, decimal TotalWholesaleCost) GetShiftDrinkTotals()
     {
         var shiftDrinks = GetShiftDrinkEntries();
         var poured = shiftDrinks.Count(x => x.ShiftDrink?.Type == "POUR_NOW");
         var tokens = shiftDrinks.Count(x => x.ShiftDrink?.Type == "TOKEN");
         var beerTokens = shiftDrinks.Count(x => x.ShiftDrink?.Type == "TOKEN" && DetermineTokenType(x.ShiftDrink?.ItemName) == "BEER");
         var mixedTokens = shiftDrinks.Count(x => x.ShiftDrink?.Type == "TOKEN" && DetermineTokenType(x.ShiftDrink?.ItemName) == "MIXED");
-        var cost = shiftDrinks.Where(x => x.ShiftDrink?.Type != "DECLINED").Sum(x => x.ShiftDrink?.Price ?? 0);
-        return (poured, tokens, beerTokens, mixedTokens, cost);
+        var claimed = shiftDrinks.Where(x => x.ShiftDrink != null && x.ShiftDrink.Type != "DECLINED").Select(x => x.ShiftDrink!).ToList();
+        var cost = claimed.Sum(d => d.Price);
+        decimal wholesaleCost = claimed.Sum(EstimateShiftDrinkWholesaleCost);
+        return (poured, tokens, beerTokens, mixedTokens, cost, wholesaleCost);
+    }
+
+    private decimal EstimateShiftDrinkWholesaleCost(ShiftDrinkLedgerRecord drink)
+    {
+        if (drink == null || drink.Type == "DECLINED") return 0m;
+
+        LiquorItem? matched = null;
+        if (drink.ItemId > 0)
+        {
+            matched = DbLiquorItems.FirstOrDefault(i => i.Id == drink.ItemId);
+        }
+        if (matched == null && !string.IsNullOrWhiteSpace(drink.ItemName))
+        {
+            var cleanName = CleanProductName(drink.ItemName);
+            matched = DbLiquorItems.FirstOrDefault(i => i.Name != null && i.Name.Equals(drink.ItemName, StringComparison.OrdinalIgnoreCase))
+                   ?? DbLiquorItems.FirstOrDefault(i => i.Name != null && CleanProductName(i.Name).Equals(cleanName, StringComparison.OrdinalIgnoreCase));
+        }
+        if (matched == null) return 0m;
+
+        var costSource = matched.ParentItemId.HasValue
+            ? (DbLiquorItems.FirstOrDefault(p => p.Id == matched.ParentItemId.Value) ?? matched)
+            : matched;
+
+        if (costSource.IsUnitBased || costSource.IsBeer || string.Equals(costSource.Category, "BEER", StringComparison.OrdinalIgnoreCase))
+        {
+            decimal price = costSource.CasePrice.HasValue && costSource.PackSize > 1 && (costSource.CurrentPrice == 0 || costSource.CurrentPrice == costSource.CasePrice.Value)
+                ? costSource.CasePrice.Value
+                : costSource.CurrentPrice;
+            return costSource.PackSize > 1 ? price / costSource.PackSize : price;
+        }
+
+        decimal bottlePrice = costSource.CasePrice.HasValue && costSource.PackSize > 1 && (costSource.CurrentPrice == 0 || costSource.CurrentPrice == costSource.CasePrice.Value)
+            ? costSource.CasePrice.Value / costSource.PackSize
+            : costSource.CurrentPrice;
+
+        decimal bottleOz = costSource.BottleVolumeOunces ?? 0m;
+        if (bottleOz <= 0)
+        {
+            string bSize = (costSource.BottleSize ?? "1L").ToLower();
+            if (bSize.Contains("750")) bottleOz = 25.36m;
+            else if (bSize.Contains("1.75")) bottleOz = 59.17m;
+            else if (bSize.Contains("375")) bottleOz = 12.68m;
+            else if (bSize.Contains("50")) bottleOz = 1.69m;
+            else bottleOz = 33.81m;
+        }
+
+        decimal pourOz = matched.PourVolumeOunces ?? (matched.PourSize > 0 ? matched.PourSize : (costSource.PourVolumeOunces ?? (costSource.PourSize > 0 ? costSource.PourSize : 0m)));
+        if (pourOz <= 0)
+        {
+            pourOz = string.Equals(costSource.Category, "WINE", StringComparison.OrdinalIgnoreCase)
+                ? 5.0m
+                : (_settings?.GlobalLiquorPourSize > 0 ? _settings.GlobalLiquorPourSize : 1.5m);
+        }
+
+        return bottleOz > 0 ? (bottlePrice / bottleOz) * pourOz : bottlePrice;
     }
 
     private (int Acquired, int Replenished, int Retired, int InCirculation, int Storage) GetVintageSummaryTotals()
