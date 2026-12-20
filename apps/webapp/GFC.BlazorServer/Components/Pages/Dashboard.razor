@@ -1396,14 +1396,9 @@
             StateHasChanged();
         }
         
-        // 1. Kick off data fetching IN PARALLEL
+        // 1. Load primary metrics first when cache is missing so the splash screen
+        //    doesn't compete with 6 secondary widget queries on SQL Server.
         var metricsTask = DashboardMetricsService.GetMetricsAsync();
-        var rentalsTask = RentalService.GetRentalRequestsAsync();
-        var shiftComplianceTask = _canViewShiftAlerts ? ShiftComplianceService.GetMissingShiftsAsync() : Task.FromResult(new List<MissingShiftAlert>());
-        var controllerStatusTask = LoadControllerStatusSafeAsync();
-        var controllerModeTask = LoadControllerModeAsync();
-        var pendingSyncCountTask = SyncQueueRepository.GetPendingCountAsync();
-        var outOfSyncCountTask = Task.Run(() => KeyCardRepository.GetOutOfSyncCount());
 
         try
         {
@@ -1438,7 +1433,7 @@
                 });
             }
 
-            // 3. Staggered Updates for non-critical widgets
+            // 3. Staggered Updates for non-critical widgets (started after splash dismisses)
             _ = Task.Run(async () => {
                 try {
                     // Update cache on first load
@@ -1447,6 +1442,13 @@
                         SessionState.CachedMetrics = _metrics;
                         SessionState.MetricsLastUpdated = DateTime.UtcNow;
                     }
+
+                    var rentalsTask = RentalService.GetRentalRequestsAsync();
+                    var shiftComplianceTask = _canViewShiftAlerts ? ShiftComplianceService.GetMissingShiftsAsync() : Task.FromResult(new List<MissingShiftAlert>());
+                    var controllerStatusTask = LoadControllerStatusSafeAsync();
+                    var controllerModeTask = LoadControllerModeAsync();
+                    var pendingSyncCountTask = SyncQueueRepository.GetPendingCountAsync();
+                    var outOfSyncCountTask = Task.Run(() => KeyCardRepository.GetOutOfSyncCount());
 
                     var allRentals = await rentalsTask;
                     var rentalList = allRentals.ToList();

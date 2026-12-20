@@ -194,7 +194,13 @@ public class Program
                 options.ApiToken = settingsMonitor.CurrentValue.ResendApiKey ?? string.Empty;
             });
 
-        builder.Services.AddDbContextFactory<GfcDbContext>(options => options.UseSqlServer(efConnectionString));
+        builder.Services.AddDbContextFactory<GfcDbContext>(options => options.UseSqlServer(efConnectionString, sql =>
+        {
+            if (builder.Environment.IsDevelopment())
+            {
+                sql.CommandTimeout(90);
+            }
+        }));
         builder.Services.AddScoped<GfcDbContext>(p => p.GetRequiredService<IDbContextFactory<GfcDbContext>>().CreateDbContext());
 
         // BEGIN ProtocolCapture feature wiring

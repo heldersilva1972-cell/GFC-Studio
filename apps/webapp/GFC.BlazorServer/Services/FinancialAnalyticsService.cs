@@ -1002,6 +1002,70 @@ namespace GFC.BlazorServer.Services
             var filteredResults = new List<EmployeeHoursDto>();
             var usedEntryIndices = new HashSet<int>();
 
+            // Detect single Z-report open-to-close solo double shifts in this date range
+            var soloDoubleZReports = new Dictionary<(DateTime Date, string Bartender), string>();
+            try
+            {
+                var zRangeStart = start.Date.AddDays(-1);
+                var zRangeEnd = end.Date.AddDays(2);
+                var zReportsInRange = await db.PosZReports.AsNoTracking()
+                    .Where(z => z.TotalGrossSales > 0 && z.Timestamp >= zRangeStart && z.Timestamp < zRangeEnd)
+                    .OrderBy(z => z.TerminalName)
+                    .ThenBy(z => z.Timestamp)
+                    .Select(z => new { z.TerminalName, z.Timestamp, z.BartenderName })
+                    .ToListAsync();
+
+                if (zReportsInRange.Any())
+                {
+                    var salesInRange = await db.PosSales.AsNoTracking()
+                        .Where(s => !s.IsVoided && s.Timestamp >= zRangeStart && s.Timestamp < zRangeEnd)
+                        .Select(s => new { s.TerminalName, s.Timestamp, s.BartenderName })
+                        .ToListAsync();
+
+                    foreach (var termGroup in zReportsInRange.GroupBy(z => z.TerminalName))
+                    {
+                        var orderedZ = termGroup.OrderBy(z => z.Timestamp).ToList();
+                        var termSales = salesInRange.Where(s => s.TerminalName == termGroup.Key).ToList();
+
+                        for (int zi = 0; zi < orderedZ.Count; zi++)
+                        {
+                            var z = orderedZ[zi];
+                            int closeHr = z.Timestamp.Hour;
+                            if (!(closeHr >= 18 || closeHr < 4)) continue;
+
+                            var businessDate = closeHr < 4 ? z.Timestamp.Date.AddDays(-1) : z.Timestamp.Date;
+                            if (businessDate < start.Date || businessDate > end.Date) continue;
+
+                            DateTime? prevClose = zi > 0 ? orderedZ[zi - 1].Timestamp : (DateTime?)null;
+                            var winSales = termSales
+                                .Where(s => s.Timestamp <= z.Timestamp && (!prevClose.HasValue || s.Timestamp > prevClose.Value))
+                                .ToList();
+                            if (!winSales.Any()) continue;
+
+                            var firstSaleTime = winSales.Min(s => s.Timestamp);
+                            if (firstSaleTime.Date != businessDate || firstSaleTime.Hour >= 15) continue;
+
+                            var distinctBartenders = winSales
+                                .Select(s => (s.BartenderName ?? "").Trim())
+                                .Where(n => !string.IsNullOrEmpty(n))
+                                .Distinct(StringComparer.OrdinalIgnoreCase)
+                                .ToList();
+
+                            if (distinctBartenders.Count == 1)
+                            {
+                                var bName = distinctBartenders[0];
+                                soloDoubleZReports[(businessDate, bName.ToUpperInvariant())] =
+                                    $"Double Shift (Open-to-Close Z-Report: {firstSaleTime:h:mm tt} – {z.Timestamp:h:mm tt})";
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Non-fatal: continue without Z-report double shift enrichment
+            }
+
             foreach (var user in users)
             {
                 // Find all names that map to this user (Username OR Full Name)
@@ -1142,7 +1206,49 @@ namespace GFC.BlazorServer.Services
 
                         // Determine shift signature
                         var shiftsWithHours = entryGroup.Where(e => e.Hours > 0).Select(e => new { Shift = e.IsHall ? "Hall" : e.Shift, e.Hours }).ToList();
-                        if (shiftsWithHours.Select(s => s.Shift).Distinct().Count() > 1)
+                        var distinctShifts = shiftsWithHours.Select(s => s.Shift?.Trim() ?? "").Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+                        bool hasExplicitBoth = entryGroup.Any(e => !e.IsHall && string.Equals(e.Shift?.Trim(), "Both", StringComparison.OrdinalIgnoreCase));
+                        bool hasDayAndNightHours = shiftsWithHours.Any(s => string.Equals(s.Shift?.Trim(), "Day", StringComparison.OrdinalIgnoreCase)) &&
+                                                   shiftsWithHours.Any(s => string.Equals(s.Shift?.Trim(), "Night", StringComparison.OrdinalIgnoreCase));
+
+                        string? zDoubleTooltip = null;
+                        var userKey = (user.Username ?? "").Trim().ToUpperInvariant();
+                        if (!string.IsNullOrEmpty(userKey) && soloDoubleZReports.TryGetValue((date.Date, userKey), out var foundTip))
+                        {
+                            zDoubleTooltip = foundTip;
+                        }
+                        else
+                        {
+                            foreach (var fn in userFullNames)
+                            {
+                                var fnKey = fn.Trim().ToUpperInvariant();
+                                if (!string.IsNullOrEmpty(fnKey) && soloDoubleZReports.TryGetValue((date.Date, fnKey), out var fnTip))
+                                {
+                                    zDoubleTooltip = fnTip;
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (hasExplicitBoth)
+                        {
+                            dto.DailyShiftTypes[date] = "Both";
+                            dto.DailyShiftTooltips[date] = $"Double Shift ({hours:N1} hrs)";
+                        }
+                        else if (hasDayAndNightHours && distinctShifts.Count == 2)
+                        {
+                            var dayHrs = shiftsWithHours.Where(s => string.Equals(s.Shift?.Trim(), "Day", StringComparison.OrdinalIgnoreCase)).Sum(s => s.Hours);
+                            var nightHrs = shiftsWithHours.Where(s => string.Equals(s.Shift?.Trim(), "Night", StringComparison.OrdinalIgnoreCase)).Sum(s => s.Hours);
+                            dto.DailyShiftTypes[date] = "Both";
+                            dto.DailyShiftTooltips[date] = $"Double Shift: Day {dayHrs:N1} + Night {nightHrs:N1} = {hours:N1} hrs";
+                        }
+                        else if (zDoubleTooltip != null && hours > 0)
+                        {
+                            dto.DailyShiftTypes[date] = "Both";
+                            dto.DailyShiftTooltips[date] = zDoubleTooltip;
+                        }
+                        else if (distinctShifts.Count > 1)
                         {
                             // Pack multiple shifts on the same day (e.g. Day:4.0|Janitor:2.0)
                             dto.DailyShiftTypes[date] = string.Join("|", shiftsWithHours.Select(s => $"{s.Shift.Trim()}:{s.Hours:N1}"));
