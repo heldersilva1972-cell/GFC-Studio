@@ -25,18 +25,35 @@ public class WebPrinterService : IPrinterService
                 iframe.style.width = '0';
                 iframe.style.height = '0';
                 iframe.style.border = '0';
+                iframe.style.visibility = 'hidden';
                 document.body.appendChild(iframe);
-                
-                const doc = iframe.contentWindow.document;
+
+                const cleanup = () => {{
+                    if (iframe.parentNode) {{
+                        iframe.parentNode.removeChild(iframe);
+                    }}
+                }};
+
+                const win = iframe.contentWindow;
+                const doc = win.document;
                 doc.open();
                 doc.write(content);
                 doc.close();
-                
-                iframe.contentWindow.focus();
-                iframe.contentWindow.print();
-                
-                // Remove iframe after print dialog is handled
-                setTimeout(() => document.body.removeChild(iframe), 1000);
+
+                win.addEventListener('afterprint', cleanup, {{ once: true }});
+
+                // Wait for the iframe document to finish layout/paint before opening print preview
+                setTimeout(() => {{
+                    try {{
+                        win.focus();
+                        win.print();
+                    }} catch {{
+                        cleanup();
+                    }}
+                }}, 100);
+
+                // Fallback cleanup in case afterprint does not fire
+                setTimeout(cleanup, 60000);
             }})({JsonSerializer.Serialize(content)})");
 
         return true;

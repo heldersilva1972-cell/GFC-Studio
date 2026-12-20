@@ -1,0 +1,200 @@
+@if (IsVisible)
+{
+    <div class="shift-overlay checkout-overlay">
+        <div class="checkout-card">
+            <div class="d-flex justify-content-between align-items-center">
+                <h3 class="fw-black mb-0">CHECKOUT</h3>
+                <button class="btn btn-light rounded-circle p-2" @onclick="OnClose">
+                    <i class="bi bi-x-lg fs-5"></i>
+                </button>
+            </div>
+
+            <div class="checkout-display shadow-inner">
+                @if (IsCorrectionMode && IsMoneyCollected)
+                {
+                    decimal diff = Subtotal - OriginalSaleAmount;
+
+                    @if (diff < 0)
+                    {
+                        <div class="refund-action-display">
+                            <div class="refund-label">GIVE BACK REFUND</div>
+                            <div class="refund-amount">@Math.Abs(diff).ToString("C")</div>
+                            <div class="correction-footer">
+                                <span>WAS: @OriginalSaleAmount.ToString("C")</span>
+                                <i class="bi bi-arrow-right mx-2"></i>
+                                <span>NOW: @Subtotal.ToString("C")</span>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="display-row top">
+                            <span class="label">EXTRA AMOUNT DUE</span>
+                            <span class="value" style="color: #dc2626;">@Math.Abs(diff).ToString("C")</span>
+                        </div>
+
+                        <div class="display-row-input-wrapper">
+                            <span class="input-label">CASH TENDERED</span>
+                            <div class="display-row main">
+                                <span class="currency">$</span>
+                                <span class="value">@(string.IsNullOrEmpty(_cashInputString) ? "0.00" : _cashInputString)</span>
+                            </div>
+                        </div>
+
+                        <div class="display-status-bar @(_cashReceived.HasValue && _cashReceived.Value >= Math.Abs(diff) ? "status-change" : "status-pending")">
+                            @if (_cashReceived.HasValue && _cashReceived.Value >= Math.Abs(diff))
+                            {
+                                <span class="status-label">CHANGE DUE</span>
+                                <span class="status-value">@((_cashReceived.Value - Math.Abs(diff)).ToString("C"))</span>
+                            }
+                            else
+                            {
+                                <span class="status-label">STILL OWED</span>
+                                <span class="status-value">@(Math.Abs(Math.Abs(diff) - (_cashReceived ?? 0)).ToString("C"))</span>
+                            }
+                        </div>
+                    }
+                }
+                else
+                {
+                    <div class="display-row top">
+                        <span class="label">@(IsCorrectionMode ? "COLLECT NEW TOTAL" : "TOTAL DUE")</span>
+                        <span class="value">@Subtotal.ToString("C")</span>
+                    </div>
+
+                    <div class="display-row-input-wrapper">
+                        <span class="input-label">CASH TENDERED</span>
+                        <div class="display-row main">
+                            <span class="currency">$</span>
+                            <span class="value">@(string.IsNullOrEmpty(_cashInputString) ? "0.00" : _cashInputString)</span>
+                        </div>
+                    </div>
+
+                    <div class="display-status-bar @(_cashReceived.HasValue && _cashReceived.Value >= Subtotal ? "status-change" : "status-pending")">
+                        <span class="status-label">@(_cashReceived.HasValue && _cashReceived.Value >= Subtotal ? "CHANGE DUE" : "STILL OWED")</span>
+                        <span class="status-value">@Math.Abs(CurrentChangeDue).ToString("C")</span>
+                    </div>
+                }
+            </div>
+
+            @if (!(IsCorrectionMode && IsMoneyCollected && (Subtotal - OriginalSaleAmount) < 0))
+            {
+                <div class="checkout-main-grid">
+                    <div class="numpad-container">
+                        @foreach (var k in _keypadKeys)
+                        {
+                            <button class="numpad-btn" @onclick="() => HandleNumPad(k)">
+                                @if (k == "BACK") { <i class="bi bi-backspace-fill"></i> } else { @k }
+                            </button>
+                        }
+                    </div>
+
+                    <div class="quick-cash-column">
+                        <button class="btn btn-quick-cash" @onclick="ClearCashReceived">CLEAR</button>
+                        <button class="btn btn-quick-cash" @onclick="() => AddCashReceived(5)">$5</button>
+                        <button class="btn btn-quick-cash" @onclick="() => AddCashReceived(10)">$10</button>
+                        <button class="btn btn-quick-cash" @onclick="() => AddCashReceived(20)">$20</button>
+                    </div>
+                </div>
+            }
+
+            <div class="checkout-button-group">
+                <button class="btn btn-primary btn-complete" @onclick="HandleComplete" disabled="@IsFinalizingSale">
+                    @(IsCorrectionMode ? "CONFIRM ADJUSTMENT" : "COMPLETE TRANSACTION")
+                </button>
+                <button class="btn btn-outline-secondary btn-add-more" @onclick="OnClose">BACK TO ORDER</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private static readonly string[] _keypadKeys = new[] { "7", "8", "9", "4", "5", "6", "1", "2", "3", ".", "0", "BACK" };
+
+    [Parameter] public bool IsVisible { get; set; }
+    [Parameter] public bool IsCorrectionMode { get; set; }
+    [Parameter] public bool IsMoneyCollected { get; set; }
+    [Parameter] public bool IsFinalizingSale { get; set; }
+    [Parameter] public decimal Subtotal { get; set; }
+    [Parameter] public decimal OriginalSaleAmount { get; set; }
+    [Parameter] public string InitialCashInput { get; set; } = "";
+    [Parameter] public decimal? InitialCashReceived { get; set; }
+
+    [Parameter] public Action<string, decimal?>? OnCashStateChanged { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnComplete { get; set; }
+
+    private string _cashInputString = "";
+    private decimal? _cashReceived;
+    private bool _isQuickCashInput;
+    private bool _wasVisible;
+
+    private decimal CurrentChangeDue => (_cashReceived ?? 0m) - Subtotal;
+
+    protected override void OnParametersSet()
+    {
+        if (IsVisible && !_wasVisible)
+        {
+            _cashInputString = InitialCashInput ?? "";
+            _cashReceived = InitialCashReceived;
+            _isQuickCashInput = false;
+        }
+        _wasVisible = IsVisible;
+    }
+
+    private void HandleNumPad(string k)
+    {
+        if (k == "CLEAR")
+        {
+            _cashInputString = "";
+        }
+        else if (k == "BACK")
+        {
+            if (_cashInputString.Length > 0) _cashInputString = _cashInputString[..^1];
+        }
+        else
+        {
+            if (_isQuickCashInput)
+            {
+                _cashInputString = "";
+                _isQuickCashInput = false;
+            }
+            if (_cashInputString.Contains(".") && _cashInputString.Split('.')[1].Length >= 2) return;
+            _cashInputString += k;
+        }
+
+        if (decimal.TryParse(_cashInputString, out var v)) _cashReceived = v;
+        else _cashReceived = null;
+
+        NotifyCashChanged();
+    }
+
+    private void AddCashReceived(decimal a)
+    {
+        _cashReceived = Math.Round((_cashReceived ?? 0) + a, 2);
+        _cashInputString = _cashReceived.Value.ToString("F2");
+        _isQuickCashInput = true;
+        NotifyCashChanged();
+    }
+
+    private void ClearCashReceived()
+    {
+        _cashReceived = null;
+        _cashInputString = "";
+        _isQuickCashInput = false;
+        NotifyCashChanged();
+    }
+
+    private void NotifyCashChanged()
+    {
+        // Use a plain Action delegate (not EventCallback) so typing digits on the numpad
+        // only re-renders PosCheckoutModal instead of the entire 15,600-line PosTerminal page.
+        OnCashStateChanged?.Invoke(_cashInputString, _cashReceived);
+    }
+
+    private Task HandleComplete()
+    {
+        OnCashStateChanged?.Invoke(_cashInputString, _cashReceived);
+        return OnComplete.InvokeAsync();
+    }
+}
