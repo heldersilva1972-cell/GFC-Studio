@@ -79,7 +79,8 @@ public class MobileReportingService : IMobileReportingService
         }
         else
         {
-            data.LottoOpeningCash = await GetCarryoverCashAsync(date, shiftType);
+            var carryover = await GetCarryoverCashAsync(date, shiftType);
+            data.LottoOpeningCash = carryover > 0 ? carryover : null;
         }
 
         if (shiftType == "Night")
@@ -142,9 +143,11 @@ public class MobileReportingService : IMobileReportingService
         if (shiftType == "Night")
         {
             var day = await db.LotteryShifts.AsNoTracking().FirstOrDefaultAsync(s => s.ShiftDate.Date == date.Date && s.ShiftType == "Day");
-            if (day == null) return target;
-            if (day.EndingCash <= 0) return day.ExpectedCash > 0 ? day.ExpectedCash : target;
-            return day.EndingCash - day.EnvelopeAmount - day.BagRefillAmount;
+            // Never guess or fall back to $1,200 / ExpectedCash for Night shift.
+            // If Day shift is missing or hasn't entered Ending Cash, return 0 so Night must physically count.
+            if (day == null || day.EndingCash <= 0) return 0m;
+            var carryover = day.EndingCash - day.EnvelopeAmount - day.BagRefillAmount;
+            return carryover > 0 ? carryover : 0m;
         }
 
         else

@@ -173,13 +173,16 @@ public class MobileReportingService : IMobileReportingService
                     data.PrevDayTickets = prevData.LottoInstantTickets;
                     data.PrevDayNetDue = prevData.LottoNetDue;
 
-                    // [POS PARITY] Carry over Ending Cash minus settlements
-                    decimal envelope = prevData.EnvelopeAmount ?? 0;
-                    decimal refill = prevData.BagRefillAmount ?? 0;
-                    decimal counted = prevData.LottoCashCounted ?? 0;
-                    
-                    data.LottoOpeningCash = counted - envelope - refill;
-                    if (data.LottoOpeningCash <= 0) data.LottoOpeningCash = 1200;
+                    // Carry over Day shift's Ending Cash minus settlements ONLY when Day actually entered it.
+                    // Never fall back to a hardcoded $1,200 bank for Night shift.
+                    if (!data.ExistingEntryFound || data.LottoOpeningCash == null || data.LottoOpeningCash <= 0)
+                    {
+                        decimal envelope = prevData.EnvelopeAmount ?? 0;
+                        decimal refill = prevData.BagRefillAmount ?? 0;
+                        decimal counted = prevData.LottoCashCounted ?? 0;
+                        decimal carryover = counted - envelope - refill;
+                        data.LottoOpeningCash = (counted > 0 && carryover > 0) ? carryover : null;
+                    }
                 }
             }
         } catch { }
