@@ -154,6 +154,36 @@ public class RealControllerClient : IControllerClient
         }
 
         await _mengqiClient.SyncTimeAsync(sn, targetTime, ct);
+
+        // Verify the controller hardware actually updated its clock
+        try
+        {
+            var verifyStatus = await _mengqiClient.GetRunStatusAsync(sn, ct);
+            if (verifyStatus?.ControllerTime != null)
+            {
+                var remainingDrift = Math.Abs((verifyStatus.ControllerTime.Value - targetTime).TotalSeconds);
+                if (remainingDrift > 15)
+                {
+                    _logger.LogWarning(
+                        "Controller {Sn} time sync did NOT take effect! Before={Before:yyyy-MM-dd HH:mm:ss}, Target={Target:yyyy-MM-dd HH:mm:ss}, After={After:yyyy-MM-dd HH:mm:ss} (Remaining drift: {Drift}s)",
+                        sn, status?.ControllerTime, targetTime, verifyStatus.ControllerTime.Value, (int)remainingDrift);
+                }
+                else
+                {
+                    _logger.LogInformation(
+                        "Controller {Sn} time sync verified. Before={Before:yyyy-MM-dd HH:mm:ss}, After={After:yyyy-MM-dd HH:mm:ss} (Drift: {Drift}s)",
+                        sn, status?.ControllerTime, verifyStatus.ControllerTime.Value, (int)remainingDrift);
+                }
+            }
+            else
+            {
+                _logger.LogWarning("Controller {Sn} time sync verification failed: GetRunStatus returned no ControllerTime.", sn);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Controller {Sn} time sync verification threw an exception.", sn);
+        }
     }
     
 
