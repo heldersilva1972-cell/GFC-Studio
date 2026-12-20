@@ -80,9 +80,26 @@ internal static class WgResponseParser
                 }
             }
 
-            // Controller time (BCD) – bytes 20..26 (7 bytes)
+            // Live controller clock (BCD) in 0x20 response (verified from wire capture):
+            //   - Bytes 51..53: YY MM DD (date)
+            //   - Bytes 36..38: HH mm ss (time)
+            // Note: Bytes 20..26 contain the LAST SWIPE timestamp, not the live clock.
             DateTime? controllerTime = null;
-            if (packet.Length >= 27)
+            if (packet.Length >= 54)
+            {
+                Span<byte> liveClockBytes = stackalloc byte[7];
+                liveClockBytes[0] = 0x20;       // Century (BCD 20 -> 2000s)
+                liveClockBytes[1] = packet[51]; // YY
+                liveClockBytes[2] = packet[52]; // MM
+                liveClockBytes[3] = packet[53]; // DD
+                liveClockBytes[4] = packet[36]; // HH
+                liveClockBytes[5] = packet[37]; // mm
+                liveClockBytes[6] = packet[38]; // ss
+                controllerTime = TryParseBcdDateTime(liveClockBytes);
+            }
+
+            // Fallback to bytes 20..26 only if live clock bytes are absent/invalid
+            if (controllerTime == null && packet.Length >= 27)
             {
                 controllerTime = TryParseBcdDateTime(packet.Slice(20, 7));
             }

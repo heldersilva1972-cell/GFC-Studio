@@ -32,32 +32,26 @@ internal static class WgPayloadFactory
 
     public static byte[] BuildSyncTimePayload(WgCommandProfile profile, DateTime localTime)
     {
-        // Controller expects data at packet offset 20 for this firmware.
-        // Standard start is offset 8. So we add 12 bytes padding.
-        var payload = Allocate(profile, 20); 
+        // Standard WG3000/Mengqi 0x30 (SyncTime) expects BCD timestamp at packet offset 8..14 (payload offset 0..6).
+        // Live wire capture confirmed offset 20..26 (baseOffset 12) is ignored by the controller.
+        var payload = Allocate(profile, 20);
         var now = localTime;
-        
-        // Offset 0-11: Padding (0x00)
-        // Offset 12: Century
-        // Offset 13: Year
-        // ...
-        
+
         Guard.AgainstOutOfRange(now.Month, 1, 12, "Month");
         Guard.AgainstOutOfRange(now.Day, 1, 31, "Day");
         Guard.AgainstOutOfRange(now.Hour, 0, 23, "Hour");
         Guard.AgainstOutOfRange(now.Minute, 0, 59, "Minute");
         Guard.AgainstOutOfRange(now.Second, 0, 59, "Second");
 
-        int baseOffset = 12;
-        payload[baseOffset + 0] = ToBcd(now.Year / 100);
-        payload[baseOffset + 1] = ToBcd(now.Year % 100);
-        payload[baseOffset + 2] = ToBcd(now.Month);
-        payload[baseOffset + 3] = ToBcd(now.Day);
-        payload[baseOffset + 4] = ToBcd(now.Hour);
-        payload[baseOffset + 5] = ToBcd(now.Minute);
-        payload[baseOffset + 6] = ToBcd(now.Second);
-        payload[baseOffset + 7] = 0x00;
-        
+        payload[0] = ToBcd(now.Year / 100);
+        payload[1] = ToBcd(now.Year % 100);
+        payload[2] = ToBcd(now.Month);
+        payload[3] = ToBcd(now.Day);
+        payload[4] = ToBcd(now.Hour);
+        payload[5] = ToBcd(now.Minute);
+        payload[6] = ToBcd(now.Second);
+        payload[7] = 0x00;
+
         return payload;
     }
 
