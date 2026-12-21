@@ -1924,6 +1924,57 @@ builder.Services.AddScoped<ISecurityNotificationService, SecurityNotificationSer
                     Console.WriteLine($"Error auto-creating ShiftDepositCorrections table: {ex.Message}");
                 }
 
+                // [AUTO-FIX 16C] Auto-create BankDepositBatches & BankDepositItems tables if missing
+                try
+                {
+                    var bankDepositsSql = @"
+                        IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'BankDepositBatches')
+                        BEGIN
+                            CREATE TABLE [dbo].[BankDepositBatches] (
+                                [Id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                                [DepositDate] DATETIME2(7) NOT NULL,
+                                [Reference] NVARCHAR(100) NULL,
+                                [Notes] NVARCHAR(500) NULL,
+                                [TotalCashAmount] DECIMAL(18,2) NOT NULL DEFAULT 0,
+                                [TotalLotteryAmount] DECIMAL(18,2) NOT NULL DEFAULT 0,
+                                [TotalAmount] DECIMAL(18,2) NOT NULL DEFAULT 0,
+                                [CreatedBy] NVARCHAR(100) NOT NULL,
+                                [CreatedAt] DATETIME2(7) NOT NULL DEFAULT SYSUTCDATETIME()
+                            );
+                        END
+
+                        IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'BankDepositItems')
+                        BEGIN
+                            CREATE TABLE [dbo].[BankDepositItems] (
+                                [Id] INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                                [BankDepositBatchId] INT NOT NULL,
+                                [PosZReportId] UNIQUEIDENTIFIER NULL,
+                                [ShiftDate] DATETIME2(7) NOT NULL,
+                                [Shift] NVARCHAR(20) NOT NULL,
+                                [DepositType] NVARCHAR(20) NOT NULL,
+                                [Amount] DECIMAL(18,2) NOT NULL DEFAULT 0,
+                                [Bartender] NVARCHAR(100) NULL,
+                                [Terminal] NVARCHAR(100) NULL,
+                                CONSTRAINT [FK_BankDepositItems_BankDepositBatches]
+                                    FOREIGN KEY ([BankDepositBatchId]) REFERENCES [dbo].[BankDepositBatches]([Id]) ON DELETE CASCADE
+                            );
+
+                            CREATE UNIQUE INDEX [UX_BankDepositItems_ReportType]
+                                ON [dbo].[BankDepositItems] ([PosZReportId], [DepositType])
+                                WHERE [PosZReportId] IS NOT NULL;
+
+                            CREATE UNIQUE INDEX [UX_BankDepositItems_DateShiftType]
+                                ON [dbo].[BankDepositItems] ([ShiftDate], [Shift], [DepositType])
+                                WHERE [PosZReportId] IS NULL;
+                        END
+                    ";
+                    db.Database.ExecuteSqlRaw(bankDepositsSql);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Error auto-creating BankDeposit tables: {ex.Message}");
+                }
+
                 // [AUTO-FIX 17] Ensure PosTerminals table has AppVersion and LastUpdatedAt columns
                 try
                 {
