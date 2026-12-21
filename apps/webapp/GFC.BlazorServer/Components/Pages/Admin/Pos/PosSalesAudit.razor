@@ -4166,170 +4166,233 @@
                                         </div>
 
                                         <!-- CHRONOLOGICAL SHIFT FLOW LEDGER -->
+                                        @{
+                                            var shiftBartenders = GetShiftMovementBartenders();
+                                            var shiftRows = GetFilteredShiftMovementRows();
+                                            bool showBeer = _tokenLedgerFilter == "ALL" || _tokenLedgerFilter == "Beer";
+                                            bool showMixed = _tokenLedgerFilter == "ALL" || _tokenLedgerFilter == "Mixed Drink";
+                                            int totalColSpan = 2 + (showBeer ? 5 : 0) + (showMixed ? 5 : 0);
+
+                                            int sumBeerSold = shiftRows.Sum(s => s.BeerSold);
+                                            int sumBeerRed = shiftRows.Sum(s => s.BeerRedeemed);
+                                            bool hasBeerCount = shiftRows.Any(s => s.BeerBartenderCount.HasValue);
+                                            int sumBeerPos = shiftRows.Where(s => s.BeerVariance.HasValue && s.BeerVariance.Value > 0).Sum(s => s.BeerVariance!.Value);
+                                            int sumBeerNeg = shiftRows.Where(s => s.BeerVariance.HasValue && s.BeerVariance.Value < 0).Sum(s => s.BeerVariance!.Value);
+
+                                            int sumMixedSold = shiftRows.Sum(s => s.MixedSold);
+                                            int sumMixedRed = shiftRows.Sum(s => s.MixedRedeemed);
+                                            bool hasMixedCount = shiftRows.Any(s => s.MixedBartenderCount.HasValue);
+                                            int sumMixedPos = shiftRows.Where(s => s.MixedVariance.HasValue && s.MixedVariance.Value > 0).Sum(s => s.MixedVariance!.Value);
+                                            int sumMixedNeg = shiftRows.Where(s => s.MixedVariance.HasValue && s.MixedVariance.Value < 0).Sum(s => s.MixedVariance!.Value);
+                                        }
                                         <div class="col-12">
                                             <div class="card border rounded-4 shadow-sm bg-white overflow-hidden">
-                                                <div class="card-header bg-light border-bottom px-4 py-3 d-flex align-items-center justify-content-between">
+                                                <div class="card-header bg-light border-bottom px-4 py-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
                                                     <div>
                                                         <h6 class="fw-black mb-0 text-dark">
                                                             <i class="bi bi-clock-history text-secondary me-2"></i>SHIFT-BY-SHIFT TOKEN MOVEMENT
                                                         </h6>
-                                                        <div class="small text-muted">Chronological shift breakdown: starting count from prior shift, tokens sold vs. redeemed, and physical count at handover</div>
+                                                        <div class="small text-muted">Diff = Actual − Expected (<strong>0</strong> = match, <strong>−</strong> = missing, <strong>+</strong> = extra)</div>
+                                                    </div>
+                                                    <div class="d-flex flex-wrap align-items-center gap-2">
+                                                        <select class="form-select form-select-sm fw-semibold" style="width: auto; min-width: 170px;" @bind="_tokenShiftBartenderFilter">
+                                                            <option value="ALL">All Bartenders</option>
+                                                            @foreach (var b in shiftBartenders)
+                                                            {
+                                                                <option value="@b">@b</option>
+                                                            }
+                                                        </select>
+                                                        <button type="button"
+                                                                class="btn btn-sm @(_tokenShiftDiffOnly ? "btn-danger text-white fw-bold" : "btn-outline-secondary fw-semibold")"
+                                                                @onclick="() => _tokenShiftDiffOnly = !_tokenShiftDiffOnly"
+                                                                title="Hide shifts where Actual equals Expected">
+                                                            <i class="bi @(_tokenShiftDiffOnly ? "bi-funnel-fill" : "bi-funnel") me-1"></i>Diff ≠ 0 Only
+                                                        </button>
+                                                        <button type="button"
+                                                                class="btn btn-sm btn-outline-dark fw-bold"
+                                                                @onclick="PrintShiftTokenMovementPdfAsync"
+                                                                disabled="@(!shiftRows.Any())"
+                                                                title="Print or save this filtered table as a 1-page PDF">
+                                                            <i class="bi bi-printer me-1"></i>Print / PDF
+                                                        </button>
                                                     </div>
                                                 </div>
                                                 <div class="table-responsive">
-                                                    <table class="table table-hover align-middle mb-0" style="font-size: 0.85rem;">
+                                                    <table class="table table-hover table-sm align-middle mb-0" style="font-size: 0.82rem;">
                                                         <thead class="bg-light sticky-top shadow-xs">
                                                             <tr>
-                                                                <th class="ps-4 py-3">DATE & SHIFT</th>
-                                                                <th class="py-3">BARTENDER</th>
-                                                                @if (_tokenLedgerFilter == "ALL" || _tokenLedgerFilter == "Beer")
+                                                                <th class="ps-4 py-2" rowspan="2" style="vertical-align: middle;">DATE &amp; SHIFT</th>
+                                                                <th class="py-2" rowspan="2" style="vertical-align: middle;">BARTENDER</th>
+                                                                @if (showBeer)
                                                                 {
-                                                                    <th class="text-center py-3 bg-success-subtle text-success">BEER FLOW & CLOSEOUT AUDIT</th>
+                                                                    <th class="text-center py-1 bg-success-subtle text-success border-start" colspan="5" style="font-size: 0.72rem; letter-spacing: 0.5px;">BEER</th>
                                                                 }
-                                                                @if (_tokenLedgerFilter == "ALL" || _tokenLedgerFilter == "Mixed Drink")
+                                                                @if (showMixed)
                                                                 {
-                                                                    <th class="text-center py-3" style="background-color: #f3e8ff; color: #6b21a8;">MIXED DRINK FLOW & CLOSEOUT AUDIT</th>
+                                                                    <th class="text-center py-1 border-start" colspan="5" style="background-color: #f3e8ff; color: #6b21a8; font-size: 0.72rem; letter-spacing: 0.5px;">MIXED DRINK</th>
                                                                 }
-                                                                <th class="pe-4 text-end py-3" title="Redeemed − Sold for the selected token filter. Positive = more returned to drawer. Negative = more sent out to customers.">NET DRAWER CHANGE</th>
+                                                            </tr>
+                                                            <tr class="text-muted" style="font-size: 0.7rem;">
+                                                                @if (showBeer)
+                                                                {
+                                                                    <th class="text-center py-1 border-start bg-success-subtle">Sold</th>
+                                                                    <th class="text-center py-1 bg-success-subtle">Redeemed</th>
+                                                                    <th class="text-center py-1 bg-success-subtle">Expected</th>
+                                                                    <th class="text-center py-1 bg-success-subtle">Actual</th>
+                                                                    <th class="text-center py-1 bg-success-subtle">Diff<br /><span class="fw-normal">(Actual−Expected)</span></th>
+                                                                }
+                                                                @if (showMixed)
+                                                                {
+                                                                    <th class="text-center py-1 border-start" style="background-color: #f3e8ff;">Sold</th>
+                                                                    <th class="text-center py-1" style="background-color: #f3e8ff;">Redeemed</th>
+                                                                    <th class="text-center py-1" style="background-color: #f3e8ff;">Expected</th>
+                                                                    <th class="text-center py-1" style="background-color: #f3e8ff;">Actual</th>
+                                                                    <th class="text-center py-1" style="background-color: #f3e8ff;">Diff<br /><span class="fw-normal">(Actual−Expected)</span></th>
+                                                                }
                                                             </tr>
                                                         </thead>
                                                         <tbody>
-                                                            @{
-                                                                var filterStart = StartDate.Date < TokenTrackingStartDate ? TokenTrackingStartDate : StartDate.Date;
-                                                                var filterEnd = EndDate.Date.AddDays(1);
-                                                                var shiftRows = TokenShiftLedger
-                                                                    .Where(e => e.Timestamp >= filterStart && e.Timestamp < filterEnd)
-                                                                    .Where(e => e.BeerBartenderCount.HasValue || e.MixedBartenderCount.HasValue || e.BeerSold > 0 || e.BeerRedeemed > 0 || e.MixedSold > 0 || e.MixedRedeemed > 0)
-                                                                    .ToList();
-                                                            }
                                                             @if (!shiftRows.Any())
                                                             {
                                                                 <tr>
-                                                                    <td colspan="@(_tokenLedgerFilter == "ALL" ? 5 : 4)" class="text-center py-5 text-muted">No shift activity recorded for this period.</td>
+                                                                    <td colspan="@totalColSpan" class="text-center py-5 text-muted">No shift activity matches the current filters.</td>
                                                                 </tr>
                                                             }
                                                             else
                                                             {
                                                                 @foreach (var s in shiftRows)
                                                                 {
-                                                                    int shiftSold = _tokenLedgerFilter == "Beer" ? s.BeerSold : (_tokenLedgerFilter == "Mixed Drink" ? s.MixedSold : s.BeerSold + s.MixedSold);
-                                                                    int shiftRedeemed = _tokenLedgerFilter == "Beer" ? s.BeerRedeemed : (_tokenLedgerFilter == "Mixed Drink" ? s.MixedRedeemed : s.BeerRedeemed + s.MixedRedeemed);
-                                                                    int shiftTotalNet = shiftRedeemed - shiftSold;
-
+                                                                    var bDisplay = NormalizeShiftBartender(s.BartenderName);
                                                                     <tr>
-                                                                        <td class="ps-4 py-3">
-                                                                            <div class="fw-bold text-dark">@s.ShiftLabel</div>
-                                                                            <span class="badge @(s.ShiftType == "Night" ? "bg-dark text-white" : "bg-warning-subtle text-dark border") rounded-pill extra-small px-2 py-0.5">
-                                                                                <i class="bi @(s.ShiftType == "Night" ? "bi-moon-fill" : "bi-sun-fill") me-1"></i>@s.ShiftType
+                                                                        <td class="ps-4 py-2 text-nowrap">
+                                                                            <span class="fw-bold text-dark me-1">@s.ShiftLabel</span>
+                                                                            <span class="badge @(s.ShiftType == "Night" ? "bg-dark text-white" : "bg-warning-subtle text-dark border") rounded-pill px-2 py-0" style="font-size: 0.65rem;">
+                                                                                @s.ShiftType
                                                                             </span>
                                                                         </td>
-                                                                        <td class="py-3 fw-bold text-secondary">
-                                                                            <i class="bi bi-person me-1"></i>@(string.IsNullOrWhiteSpace(s.BartenderName) ? "Staff" : s.BartenderName)
+                                                                        <td class="py-2 fw-semibold text-secondary text-nowrap">
+                                                                            @bDisplay
                                                                         </td>
-                                                                        @if (_tokenLedgerFilter == "ALL" || _tokenLedgerFilter == "Beer")
+                                                                        @if (showBeer)
                                                                         {
-                                                                            <td class="text-center py-2 px-3">
-                                                                                <div class="d-flex flex-column align-items-center gap-1">
-                                                                                    <!-- Line 1: Drawer Math -->
-                                                                                    <div class="d-inline-flex align-items-center gap-1.5 px-2.5 py-1 bg-light rounded-3 border text-nowrap" style="font-size: 0.78rem;">
-                                                                                        <span class="text-muted">Start <strong class="text-dark">@s.BeerStartingStock</strong></span>
-                                                                                        <span class="text-muted opacity-50">•</span>
-                                                                                        <span class="text-primary fw-semibold">@s.BeerSold sold</span>
-                                                                                        <span class="text-muted opacity-50">•</span>
-                                                                                        <span class="text-success fw-semibold">@s.BeerRedeemed redeemed</span>
-                                                                                        <span class="text-muted opacity-75">➔</span>
-                                                                                        <span class="text-dark fw-bold">Exp: @s.BeerEndingStock</span>
-                                                                                    </div>
-
-                                                                                    <!-- Line 2: Closeout Count & Variance -->
-                                                                                    @if (s.BeerBartenderCount.HasValue)
-                                                                                    {
-                                                                                        <div class="d-inline-flex align-items-center gap-1.5 px-2.5 py-0.5 bg-white rounded-3 border shadow-xs text-nowrap" style="font-size: 0.75rem;">
-                                                                                            <span class="text-secondary fw-semibold">Counted: <strong class="text-dark">@s.BeerBartenderCount.Value</strong></span>
-                                                                                            @if (s.BeerVariance.HasValue)
-                                                                                            {
-                                                                                                if (s.BeerVariance.Value == 0)
-                                                                                                {
-                                                                                                    <span class="badge bg-success text-white fw-bold px-2 py-0.5 rounded-pill" style="font-size: 0.68rem;">
-                                                                                                        <i class="bi bi-check-lg me-0.5"></i>Match
-                                                                                                    </span>
-                                                                                                }
-                                                                                                else if (s.BeerVariance.Value > 0)
-                                                                                                {
-                                                                                                    <span class="badge bg-warning text-dark fw-bold px-2 py-0.5 rounded-pill" style="font-size: 0.68rem;">
-                                                                                                        @s.BeerVariance.Value Over
-                                                                                                    </span>
-                                                                                                }
-                                                                                                else
-                                                                                                {
-                                                                                                    <span class="badge bg-danger text-white fw-bold px-2 py-0.5 rounded-pill" style="font-size: 0.68rem;">
-                                                                                                        @Math.Abs(s.BeerVariance.Value) Short
-                                                                                                    </span>
-                                                                                                }
-                                                                                            }
-                                                                                        </div>
-                                                                                    }
-                                                                                </div>
+                                                                            <td class="text-center py-2 border-start text-primary">@s.BeerSold</td>
+                                                                            <td class="text-center py-2 text-success">@s.BeerRedeemed</td>
+                                                                            <td class="text-center py-2 fw-semibold text-dark">@s.BeerEndingStock</td>
+                                                                            <td class="text-center py-2 fw-bold text-dark">@(s.BeerBartenderCount.HasValue ? s.BeerBartenderCount.Value.ToString() : "—")</td>
+                                                                            <td class="text-center py-2">
+                                                                                @if (s.BeerVariance.HasValue)
+                                                                                {
+                                                                                    var v = s.BeerVariance.Value;
+                                                                                    <span class="badge @(v == 0 ? "bg-success text-white" : (v > 0 ? "bg-warning text-dark" : "bg-danger text-white")) fw-bold px-2 py-0.5 rounded-pill" style="font-size: 0.72rem; min-width: 34px;">
+                                                                                        @FormatSignedDiff(v)
+                                                                                    </span>
+                                                                                }
+                                                                                else
+                                                                                {
+                                                                                    <span class="text-muted">—</span>
+                                                                                }
                                                                             </td>
                                                                         }
-                                                                        @if (_tokenLedgerFilter == "ALL" || _tokenLedgerFilter == "Mixed Drink")
+                                                                        @if (showMixed)
                                                                         {
-                                                                            <td class="text-center py-2 px-3">
-                                                                                <div class="d-flex flex-column align-items-center gap-1">
-                                                                                    <!-- Line 1: Drawer Math -->
-                                                                                    <div class="d-inline-flex align-items-center gap-1.5 px-2.5 py-1 bg-light rounded-3 border text-nowrap" style="font-size: 0.78rem;">
-                                                                                        <span class="text-muted">Start <strong class="text-dark">@s.MixedStartingStock</strong></span>
-                                                                                        <span class="text-muted opacity-50">•</span>
-                                                                                        <span class="text-primary fw-semibold">@s.MixedSold sold</span>
-                                                                                        <span class="text-muted opacity-50">•</span>
-                                                                                        <span class="text-success fw-semibold">@s.MixedRedeemed redeemed</span>
-                                                                                        <span class="text-muted opacity-75">➔</span>
-                                                                                        <span class="text-dark fw-bold">Exp: @s.MixedEndingStock</span>
-                                                                                    </div>
-
-                                                                                    <!-- Line 2: Closeout Count & Variance -->
-                                                                                    @if (s.MixedBartenderCount.HasValue)
-                                                                                    {
-                                                                                        <div class="d-inline-flex align-items-center gap-1.5 px-2.5 py-0.5 bg-white rounded-3 border shadow-xs text-nowrap" style="font-size: 0.75rem;">
-                                                                                            <span class="text-secondary fw-semibold">Counted: <strong class="text-dark">@s.MixedBartenderCount.Value</strong></span>
-                                                                                            @if (s.MixedVariance.HasValue)
-                                                                                            {
-                                                                                                if (s.MixedVariance.Value == 0)
-                                                                                                {
-                                                                                                    <span class="badge bg-success text-white fw-bold px-2 py-0.5 rounded-pill" style="font-size: 0.68rem;">
-                                                                                                        <i class="bi bi-check-lg me-0.5"></i>Match
-                                                                                                    </span>
-                                                                                                }
-                                                                                                else if (s.MixedVariance.Value > 0)
-                                                                                                {
-                                                                                                    <span class="badge bg-warning text-dark fw-bold px-2 py-0.5 rounded-pill" style="font-size: 0.68rem;">
-                                                                                                        @s.MixedVariance.Value Over
-                                                                                                    </span>
-                                                                                                }
-                                                                                                else
-                                                                                                {
-                                                                                                    <span class="badge bg-danger text-white fw-bold px-2 py-0.5 rounded-pill" style="font-size: 0.68rem;">
-                                                                                                        @Math.Abs(s.MixedVariance.Value) Short
-                                                                                                    </span>
-                                                                                                }
-                                                                                            }
-                                                                                        </div>
-                                                                                    }
-                                                                                </div>
+                                                                            <td class="text-center py-2 border-start text-primary">@s.MixedSold</td>
+                                                                            <td class="text-center py-2 text-success">@s.MixedRedeemed</td>
+                                                                            <td class="text-center py-2 fw-semibold text-dark">@s.MixedEndingStock</td>
+                                                                            <td class="text-center py-2 fw-bold text-dark">@(s.MixedBartenderCount.HasValue ? s.MixedBartenderCount.Value.ToString() : "—")</td>
+                                                                            <td class="text-center py-2">
+                                                                                @if (s.MixedVariance.HasValue)
+                                                                                {
+                                                                                    var v = s.MixedVariance.Value;
+                                                                                    <span class="badge @(v == 0 ? "bg-success text-white" : (v > 0 ? "bg-warning text-dark" : "bg-danger text-white")) fw-bold px-2 py-0.5 rounded-pill" style="font-size: 0.72rem; min-width: 34px;">
+                                                                                        @FormatSignedDiff(v)
+                                                                                    </span>
+                                                                                }
+                                                                                else
+                                                                                {
+                                                                                    <span class="text-muted">—</span>
+                                                                                }
                                                                             </td>
                                                                         }
-                                                                        <td class="pe-4 text-end py-3">
-                                                                            <div class="d-flex flex-column align-items-end gap-0.5">
-                                                                                <span class="badge @(shiftTotalNet > 0 ? "bg-success text-white" : (shiftTotalNet < 0 ? "bg-primary text-white" : "bg-light text-muted border")) fw-black px-2.5 py-1 rounded-pill" title="Redeemed − Sold">
-                                                                                    @(shiftTotalNet > 0 ? $"{shiftTotalNet} More Returned" : (shiftTotalNet < 0 ? $"{Math.Abs(shiftTotalNet)} More Sent Out" : "Even (0)"))
-                                                                                </span>
-                                                                                <span class="text-muted" style="font-size: 0.7rem;">(@shiftRedeemed redeemed vs @shiftSold sold)</span>
-                                                                            </div>
-                                                                        </td>
                                                                     </tr>
                                                                 }
                                                             }
                                                         </tbody>
+                                                        @if (shiftRows.Any())
+                                                        {
+                                                            <tfoot class="bg-light fw-bold border-top">
+                                                                <tr>
+                                                                    <td class="ps-4 py-2 text-dark" colspan="2">
+                                                                        TOTALS (@shiftRows.Count shifts)
+                                                                    </td>
+                                                                    @if (showBeer)
+                                                                    {
+                                                                        <td class="text-center py-2 border-start text-primary">@sumBeerSold</td>
+                                                                        <td class="text-center py-2 text-success">@sumBeerRed</td>
+                                                                        <td class="text-center py-2 text-muted">—</td>
+                                                                        <td class="text-center py-2 text-muted">—</td>
+                                                                        <td class="text-center py-2">
+                                                                            @if (hasBeerCount)
+                                                                            {
+                                                                                if (sumBeerPos == 0 && sumBeerNeg == 0)
+                                                                                {
+                                                                                    <span class="badge bg-success text-white fw-bold px-2 py-0.5 rounded-pill" style="font-size: 0.72rem; min-width: 34px;">0</span>
+                                                                                }
+                                                                                else
+                                                                                {
+                                                                                    <div class="d-inline-flex align-items-center gap-1">
+                                                                                        @if (sumBeerPos > 0)
+                                                                                        {
+                                                                                            <span class="badge bg-warning text-dark fw-bold px-2 py-0.5 rounded-pill" style="font-size: 0.72rem;">+@sumBeerPos</span>
+                                                                                        }
+                                                                                        @if (sumBeerNeg < 0)
+                                                                                        {
+                                                                                            <span class="badge bg-danger text-white fw-bold px-2 py-0.5 rounded-pill" style="font-size: 0.72rem;">@sumBeerNeg</span>
+                                                                                        }
+                                                                                    </div>
+                                                                                }
+                                                                            }
+                                                                            else
+                                                                            {
+                                                                                <span class="text-muted">—</span>
+                                                                            }
+                                                                        </td>
+                                                                    }
+                                                                    @if (showMixed)
+                                                                    {
+                                                                        <td class="text-center py-2 border-start text-primary">@sumMixedSold</td>
+                                                                        <td class="text-center py-2 text-success">@sumMixedRed</td>
+                                                                        <td class="text-center py-2 text-muted">—</td>
+                                                                        <td class="text-center py-2 text-muted">—</td>
+                                                                        <td class="text-center py-2">
+                                                                            @if (hasMixedCount)
+                                                                            {
+                                                                                if (sumMixedPos == 0 && sumMixedNeg == 0)
+                                                                                {
+                                                                                    <span class="badge bg-success text-white fw-bold px-2 py-0.5 rounded-pill" style="font-size: 0.72rem; min-width: 34px;">0</span>
+                                                                                }
+                                                                                else
+                                                                                {
+                                                                                    <div class="d-inline-flex align-items-center gap-1">
+                                                                                        @if (sumMixedPos > 0)
+                                                                                        {
+                                                                                            <span class="badge bg-warning text-dark fw-bold px-2 py-0.5 rounded-pill" style="font-size: 0.72rem;">+@sumMixedPos</span>
+                                                                                        }
+                                                                                        @if (sumMixedNeg < 0)
+                                                                                        {
+                                                                                            <span class="badge bg-danger text-white fw-bold px-2 py-0.5 rounded-pill" style="font-size: 0.72rem;">@sumMixedNeg</span>
+                                                                                        }
+                                                                                    </div>
+                                                                                }
+                                                                            }
+                                                                            else
+                                                                            {
+                                                                                <span class="text-muted">—</span>
+                                                                            }
+                                                                        </td>
+                                                                    }
+                                                                </tr>
+                                                            </tfoot>
+                                                        }
                                                     </table>
                                                 </div>
                                             </div>
@@ -10892,7 +10955,13 @@
                         <i class="bi bi-pencil-square fs-4"></i>
                         <div>
                             <h5 class="modal-title fw-black mb-0">EDIT Z-REPORT CLOSEOUT — STEP 1 OF 2</h5>
-                            <small class="opacity-75">Adjust Shift Metadata, Hours &amp; Token Audit</small>
+                            @{
+                                var editIsNight1 = _editTargetZReport.Timestamp.Hour >= 18 || _editTargetZReport.Timestamp.Hour < 4;
+                                var editShiftLabel1 = editIsNight1 ? "Night Shift" : "Day Shift";
+                            }
+                            <small class="opacity-90 fw-semibold">
+                                @_editTargetZReport.Timestamp.ToString("ddd, MMM dd, yyyy · h:mm tt") · @editShiftLabel1 · @(_editTargetZReport.TerminalName ?? "POS Station")
+                            </small>
                         </div>
                     </div>
                     <button type="button" class="btn-close btn-close-white" @onclick="CloseEditZModals"></button>
@@ -10990,7 +11059,13 @@
                         <i class="bi bi-clipboard-check-fill fs-3 text-warning"></i>
                         <div>
                             <h5 class="modal-title fw-black mb-0">🔍 REVIEW IMPACT &amp; CONFIRM — STEP 2 OF 2</h5>
-                            <small class="opacity-75">Verify all before and after modifications</small>
+                            @{
+                                var editIsNight2 = _editTargetZReport.Timestamp.Hour >= 18 || _editTargetZReport.Timestamp.Hour < 4;
+                                var editShiftLabel2 = editIsNight2 ? "Night Shift" : "Day Shift";
+                            }
+                            <small class="opacity-90 fw-semibold">
+                                @_editTargetZReport.Timestamp.ToString("ddd, MMM dd, yyyy · h:mm tt") · @editShiftLabel2 · @(_editTargetZReport.TerminalName ?? "POS Station")
+                            </small>
                         </div>
                     </div>
                     <button type="button" class="btn-close btn-close-white" @onclick="CloseEditZModals"></button>
@@ -11043,7 +11118,7 @@
                                         <td class="ps-3 fw-bold text-muted">Physical Token Counts</td>
                                         <td><span class="text-muted small">@(_editTargetZReport.PhysicalTokensJson ?? "None")</span></td>
                                         <td>
-                                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle fw-bold">
+                                            <span class="badge fw-bold" style="background-color: #e0f2fe; color: #0c4a6e; border: 1px solid #7dd3fc; white-space: normal;">
                                                 Beer: @_editBeerTokens, Mixed: @_editMixedTokens
                                             </span>
                                         </td>
@@ -15726,8 +15801,193 @@
     private string LeftTokenPanelMode = "AMOUNTS"; // "AMOUNTS" (default) or "ACTIVITY"
     private string _tokenLedgerFilter = "ALL"; // "ALL", "Beer", "Mixed Drink"
     private string _tokenLedgerEventFilter = "ALL"; // "ALL", "SHIFTS", "AUDITS"
+    private string _tokenShiftBartenderFilter = "ALL";
+    private bool _tokenShiftDiffOnly = false;
     private string _tokenActivityTypeFilter = "ALL"; // "ALL", "SOLD", "REDEEMED"
     private string _tokenActivityTokenFilter = "ALL"; // "ALL", "Beer", "Mixed Drink"
+
+    private static string NormalizeShiftBartender(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "Staff";
+        return name.Replace("⚡", "").Trim();
+    }
+
+    private static string FormatSignedDiff(int diff)
+    {
+        if (diff > 0) return $"+{diff}";
+        return diff.ToString();
+    }
+
+    private List<TokenShiftLedgerEntry> GetBaseShiftMovementRows()
+    {
+        var filterStart = StartDate.Date < TokenTrackingStartDate ? TokenTrackingStartDate : StartDate.Date;
+        var filterEnd = EndDate.Date.AddDays(1);
+        return TokenShiftLedger
+            .Where(e => e.Timestamp >= filterStart && e.Timestamp < filterEnd)
+            .Where(e => e.BeerBartenderCount.HasValue || e.MixedBartenderCount.HasValue || e.BeerSold > 0 || e.BeerRedeemed > 0 || e.MixedSold > 0 || e.MixedRedeemed > 0)
+            .OrderBy(e => e.Timestamp)
+            .ToList();
+    }
+
+    private List<string> GetShiftMovementBartenders()
+    {
+        return GetBaseShiftMovementRows()
+            .Select(e => NormalizeShiftBartender(e.BartenderName))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private List<TokenShiftLedgerEntry> GetFilteredShiftMovementRows()
+    {
+        var rows = GetBaseShiftMovementRows();
+
+        if (!string.Equals(_tokenShiftBartenderFilter, "ALL", StringComparison.OrdinalIgnoreCase))
+        {
+            rows = rows.Where(e => string.Equals(NormalizeShiftBartender(e.BartenderName), _tokenShiftBartenderFilter, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        if (_tokenShiftDiffOnly)
+        {
+            bool checkBeer = _tokenLedgerFilter == "ALL" || _tokenLedgerFilter == "Beer";
+            bool checkMixed = _tokenLedgerFilter == "ALL" || _tokenLedgerFilter == "Mixed Drink";
+            rows = rows.Where(e =>
+                (checkBeer && e.BeerVariance.HasValue && e.BeerVariance.Value != 0) ||
+                (checkMixed && e.MixedVariance.HasValue && e.MixedVariance.Value != 0)
+            ).ToList();
+        }
+
+        return rows;
+    }
+
+    private async Task PrintShiftTokenMovementPdfAsync()
+    {
+        var rows = GetFilteredShiftMovementRows();
+        if (!rows.Any()) return;
+
+        bool showBeer = _tokenLedgerFilter == "ALL" || _tokenLedgerFilter == "Beer";
+        bool showMixed = _tokenLedgerFilter == "ALL" || _tokenLedgerFilter == "Mixed Drink";
+
+        int sumBeerSold = rows.Sum(s => s.BeerSold);
+        int sumBeerRed = rows.Sum(s => s.BeerRedeemed);
+        bool hasBeerCount = rows.Any(s => s.BeerBartenderCount.HasValue);
+        int sumBeerPos = rows.Where(s => s.BeerVariance.HasValue && s.BeerVariance.Value > 0).Sum(s => s.BeerVariance!.Value);
+        int sumBeerNeg = rows.Where(s => s.BeerVariance.HasValue && s.BeerVariance.Value < 0).Sum(s => s.BeerVariance!.Value);
+
+        int sumMixedSold = rows.Sum(s => s.MixedSold);
+        int sumMixedRed = rows.Sum(s => s.MixedRedeemed);
+        bool hasMixedCount = rows.Any(s => s.MixedBartenderCount.HasValue);
+        int sumMixedPos = rows.Where(s => s.MixedVariance.HasValue && s.MixedVariance.Value > 0).Sum(s => s.MixedVariance!.Value);
+        int sumMixedNeg = rows.Where(s => s.MixedVariance.HasValue && s.MixedVariance.Value < 0).Sum(s => s.MixedVariance!.Value);
+
+        static string DiffCell(int? diff)
+        {
+            if (!diff.HasValue) return "<td class='num'>—</td>";
+            var v = diff.Value;
+            var cls = v == 0 ? "diff-zero" : (v > 0 ? "diff-pos" : "diff-neg");
+            var txt = v > 0 ? $"+{v}" : v.ToString();
+            return $"<td class='num'><span class='{cls}'>{txt}</span></td>";
+        }
+
+        static string DiffTotalCell(bool hasCount, int pos, int neg)
+        {
+            if (!hasCount) return "<td class='num'>—</td>";
+            if (pos == 0 && neg == 0) return "<td class='num'><span class='diff-zero'>0</span></td>";
+            var parts = new global::System.Collections.Generic.List<string>();
+            if (pos > 0) parts.Add($"<span class='diff-pos'>+{pos}</span>");
+            if (neg < 0) parts.Add($"<span class='diff-neg'>{neg}</span>");
+            return $"<td class='num'>{string.Join(" / ", parts)}</td>";
+        }
+
+        // Scale row padding/font slightly so a full month (30-60 shifts) stays on 1 landscape page
+        var fontSizePt = rows.Count > 45 ? "6.2pt" : (rows.Count > 30 ? "6.8pt" : "7.6pt");
+        var cellPad = rows.Count > 45 ? "1.5px 4px" : (rows.Count > 30 ? "2px 4px" : "3px 5px");
+
+        var sb = new global::System.Text.StringBuilder();
+        sb.Append("<!DOCTYPE html><html><head><title>Shift-by-Shift Token Movement</title><style>");
+        sb.Append("@page{size:letter landscape;margin:0.25in;}");
+        sb.Append("*{box-sizing:border-box;}");
+        sb.Append("body{font-family:Segoe UI,Arial,sans-serif;margin:0;color:#1e293b;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact;}");
+        sb.Append(".hdr{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0f172a;padding-bottom:4px;margin-bottom:6px;}");
+        sb.Append(".title{font-size:12pt;font-weight:900;letter-spacing:0.3px;}");
+        sb.Append(".meta{font-size:7.5pt;color:#475569;margin-top:2px;}");
+        sb.Append(".right{font-size:7pt;color:#64748b;text-align:right;}");
+        sb.Append($"table{{width:100%;border-collapse:collapse;font-size:{fontSizePt};}}");
+        sb.Append($"th,td{{border:1px solid #cbd5e1;padding:{cellPad};line-height:1.15;}}");
+        sb.Append("thead tr.grp th{font-weight:800;letter-spacing:0.4px;}");
+        sb.Append("th.beer-hdr{background:#dcfce7;color:#166534;}");
+        sb.Append("th.mix-hdr{background:#f3e8ff;color:#6b21a8;}");
+        sb.Append("th.sub{background:#f8fafc;color:#475569;font-weight:700;text-align:center;}");
+        sb.Append("td.num,th.num{text-align:center;white-space:nowrap;}");
+        sb.Append("tbody tr:nth-child(even){background:#f8fafc;}");
+        sb.Append("tfoot td{background:#e2e8f0;font-weight:800;border-top:2px solid #0f172a;}");
+        sb.Append(".diff-zero{color:#166534;font-weight:700;}");
+        sb.Append(".diff-neg{color:#b91c1c;font-weight:800;}");
+        sb.Append(".diff-pos{color:#92400e;font-weight:800;}");
+        sb.Append(".sep{border-left:2px solid #94a3b8;}");
+        sb.Append("</style></head><body>");
+
+        var filterStart = StartDate.Date < TokenTrackingStartDate ? TokenTrackingStartDate : StartDate.Date;
+        var bartenderLabel = _tokenShiftBartenderFilter == "ALL" ? "All Bartenders" : _tokenShiftBartenderFilter;
+        var diffLabel = _tokenShiftDiffOnly ? " | Diff ≠ 0 Only" : "";
+        var tokenLabel = _tokenLedgerFilter == "ALL" ? "All Tokens" : _tokenLedgerFilter;
+
+        var encodedBartender = global::System.Net.WebUtility.HtmlEncode(bartenderLabel);
+        var encodedToken = global::System.Net.WebUtility.HtmlEncode(tokenLabel);
+
+        sb.Append("<div class='hdr'>");
+        sb.Append("<div><div class='title'>GFC — SHIFT-BY-SHIFT TOKEN MOVEMENT</div>");
+        sb.Append($"<div class='meta'>Period: {filterStart:MMM d, yyyy} – {EndDate:MMM d, yyyy} | Bartender: {encodedBartender} | Tokens: {encodedToken}{diffLabel}</div></div>");
+        sb.Append($"<div class='right'>Diff = Actual − Expected (0 = match, − = missing, + = extra)<br/>Printed {DateTime.Now:MMM d, yyyy h:mm tt}</div>");
+        sb.Append("</div>");
+
+        sb.Append("<table><thead><tr class='grp'>");
+        sb.Append("<th rowspan='2' style='text-align:left;'>Date &amp; Shift</th>");
+        sb.Append("<th rowspan='2' style='text-align:left;'>Bartender</th>");
+        if (showBeer) sb.Append("<th class='beer-hdr sep' colspan='5'>BEER</th>");
+        if (showMixed) sb.Append("<th class='mix-hdr sep' colspan='5'>MIXED DRINK</th>");
+        sb.Append("</tr><tr>");
+        if (showBeer) sb.Append("<th class='sub sep'>Sold</th><th class='sub'>Redeemed</th><th class='sub'>Expected</th><th class='sub'>Actual</th><th class='sub'>Diff (Actual−Expected)</th>");
+        if (showMixed) sb.Append("<th class='sub sep'>Sold</th><th class='sub'>Redeemed</th><th class='sub'>Expected</th><th class='sub'>Actual</th><th class='sub'>Diff (Actual−Expected)</th>");
+        sb.Append("</tr></thead><tbody>");
+
+        foreach (var s in rows)
+        {
+            var bName = global::System.Net.WebUtility.HtmlEncode(NormalizeShiftBartender(s.BartenderName));
+            var shiftTxt = global::System.Net.WebUtility.HtmlEncode($"{s.ShiftLabel} · {s.ShiftType}");
+            sb.Append($"<tr><td style='white-space:nowrap;'><strong>{shiftTxt}</strong></td><td style='white-space:nowrap;'>{bName}</td>");
+            if (showBeer)
+            {
+                var beerAct = s.BeerBartenderCount.HasValue ? s.BeerBartenderCount.Value.ToString() : "—";
+                sb.Append($"<td class='num sep'>{s.BeerSold}</td><td class='num'>{s.BeerRedeemed}</td><td class='num'>{s.BeerEndingStock}</td><td class='num'><strong>{beerAct}</strong></td>");
+                sb.Append(DiffCell(s.BeerVariance));
+            }
+            if (showMixed)
+            {
+                var mixAct = s.MixedBartenderCount.HasValue ? s.MixedBartenderCount.Value.ToString() : "—";
+                sb.Append($"<td class='num sep'>{s.MixedSold}</td><td class='num'>{s.MixedRedeemed}</td><td class='num'>{s.MixedEndingStock}</td><td class='num'><strong>{mixAct}</strong></td>");
+                sb.Append(DiffCell(s.MixedVariance));
+            }
+            sb.Append("</tr>");
+        }
+
+        sb.Append("</tbody><tfoot><tr>");
+        sb.Append($"<td colspan='2'>TOTALS ({rows.Count} shifts)</td>");
+        if (showBeer)
+        {
+            sb.Append($"<td class='num sep'>{sumBeerSold}</td><td class='num'>{sumBeerRed}</td><td class='num'>—</td><td class='num'>—</td>");
+            sb.Append(DiffTotalCell(hasBeerCount, sumBeerPos, sumBeerNeg));
+        }
+        if (showMixed)
+        {
+            sb.Append($"<td class='num sep'>{sumMixedSold}</td><td class='num'>{sumMixedRed}</td><td class='num'>—</td><td class='num'>—</td>");
+            sb.Append(DiffTotalCell(hasMixedCount, sumMixedPos, sumMixedNeg));
+        }
+        sb.Append("</tr></tfoot></table></body></html>");
+
+        var htmlJson = global::System.Text.Json.JsonSerializer.Serialize(sb.ToString());
+        await JSRuntime.InvokeVoidAsync("eval", $"var w = window.open('', '_blank'); if (w) {{ w.document.write({htmlJson}); w.document.close(); w.focus(); setTimeout(function(){{ w.print(); }}, 250); }}");
+    }
     private List<TokenShiftLedgerEntry> TokenShiftLedger = new();
     private List<CombinedTokenActivityEntry> CombinedTokenActivity = new();
     private List<TokenSaleRecord> TokenSalesList = new();
@@ -20672,14 +20932,27 @@
         _editSyncBarEntry = true;
         _editAssociatedBarEntry = null;
 
-        // Parse PhysicalTokensJson
+        // Parse PhysicalTokensJson using the same key matching as BuildTokenShiftLedger
         if (!string.IsNullOrEmpty(target.PhysicalTokensJson))
         {
             try
             {
-                var doc = JsonDocument.Parse(target.PhysicalTokensJson);
-                if (doc.RootElement.TryGetProperty("Beer", out var bVal)) _editBeerTokens = bVal.GetInt32();
-                if (doc.RootElement.TryGetProperty("Mixed Drink", out var mVal)) _editMixedTokens = mVal.GetInt32();
+                var tokenDict = JsonSerializer.Deserialize<Dictionary<string, int>>(target.PhysicalTokensJson);
+                if (tokenDict != null)
+                {
+                    foreach (var kvp in tokenDict)
+                    {
+                        var keyUpper = kvp.Key.ToUpper();
+                        if (keyUpper.Contains("BEER") || keyUpper.Contains("SELTZER") || keyUpper.Contains("CIDER"))
+                        {
+                            _editBeerTokens += kvp.Value;
+                        }
+                        else
+                        {
+                            _editMixedTokens += kvp.Value;
+                        }
+                    }
+                }
             }
             catch {}
         }
