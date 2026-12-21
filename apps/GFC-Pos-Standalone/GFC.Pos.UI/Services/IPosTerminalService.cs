@@ -15,6 +15,7 @@ public interface IPosTerminalService
     Task SaveSaleAsync(PosSaleDto sale);
     Task<PosZReportDto?> GetZReportAsync(Guid id);
     Task<List<PosZReportDto>> GetZReportsAsync(string terminalName);
+    Task<(int Beer, int Mixed)?> GetExpectedTokenCountsAsync(string terminalName);
     Task SaveZReportAsync(PosZReportDto report);
     event Action? OutboxChanged;
     event Action<PosMenuDto>? MenuRefreshed;

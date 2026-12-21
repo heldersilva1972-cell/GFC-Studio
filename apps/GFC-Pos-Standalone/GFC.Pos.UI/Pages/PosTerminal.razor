@@ -8662,6 +8662,7 @@
         
         // [AUTO-REFRESH] Start auth polling and card scanner immediately so RFID login is ready right away
         _ = StartAuthPolling();
+        _ = StartTokenCountSyncLoop();
         var selfRef = DotNetObjectReference.Create(this);
         await JSRuntime.InvokeVoidAsync("GfcCardScanner.initialize", selfRef);
         await JSRuntime.InvokeVoidAsync("GfcIdleTracker.initialize", selfRef);
@@ -10626,6 +10627,7 @@
                 // PERFORMANCE: Run audit update in the background — do NOT block the UI thread.
                 // The shift totals banner will refresh within 2 seconds.
                 _ = UpdateAuditAsync();
+                _ = LoadLastShiftTokenCountsAsync().ContinueWith(_ => InvokeAsync(StateHasChanged));
             }
 
             _lastSale = sale; // Update last sale tracker
@@ -12332,6 +12334,25 @@
                 };
                 var saveTask = PosService.SaveZReportAsync(z);
 
+                // Immediately cache the newly counted physical tokens locally so offline restarts start from the exact handover count
+                if (_closeoutTokenCounts != null && _closeoutTokenCounts.Any())
+                {
+                    int newBeer = 0;
+                    int newMixed = 0;
+                    foreach (var kvp in _closeoutTokenCounts)
+                    {
+                        var keyUpper = kvp.Key.ToUpperInvariant();
+                        if (keyUpper.Contains("BEER") || keyUpper.Contains("SELTZER") || keyUpper.Contains("CIDER")) newBeer += kvp.Value;
+                        else newMixed += kvp.Value;
+                    }
+                    try
+                    {
+                        await JSRuntime.InvokeVoidAsync("localStorage.setItem", "gfc_pos_expected_beer_tokens", newBeer.ToString());
+                        await JSRuntime.InvokeVoidAsync("localStorage.setItem", "gfc_pos_expected_mixed_tokens", newMixed.ToString());
+                    }
+                    catch { }
+                }
+
                 if (print)
                 {
                     var html = BuildZReportHtml(z, regularItemTotals: finalAudit.RegularItemTotals);
@@ -12809,8 +12830,92 @@
     private int _lastShiftBeerTokenCount = 0;
     private int _lastShiftMixedTokenCount = 0;
 
+    private bool _tokenSyncLoopStarted = false;
+    private int _tokenSyncInFlight = 0;
+
+    private async Task StartTokenCountSyncLoop()
+    {
+        if (_tokenSyncLoopStarted) return;
+        _tokenSyncLoopStarted = true;
+
+        try
+        {
+            using var timer = new System.Threading.PeriodicTimer(TimeSpan.FromSeconds(60));
+            while (!_disposed && await timer.WaitForNextTickAsync())
+            {
+                if (System.Threading.Interlocked.Exchange(ref _tokenSyncInFlight, 1) == 1)
+                    continue;
+
+                try
+                {
+                    var expected = await PosService.GetExpectedTokenCountsAsync(TerminalName);
+                    if (expected.HasValue && !_disposed)
+                    {
+                        bool changed = expected.Value.Beer != _lastShiftBeerTokenCount ||
+                                       expected.Value.Mixed != _lastShiftMixedTokenCount;
+                        if (changed)
+                        {
+                            _lastShiftBeerTokenCount = expected.Value.Beer;
+                            _lastShiftMixedTokenCount = expected.Value.Mixed;
+                            try
+                            {
+                                await JSRuntime.InvokeVoidAsync("localStorage.setItem", "gfc_pos_expected_beer_tokens", _lastShiftBeerTokenCount.ToString());
+                                await JSRuntime.InvokeVoidAsync("localStorage.setItem", "gfc_pos_expected_mixed_tokens", _lastShiftMixedTokenCount.ToString());
+                            }
+                            catch { }
+                            await InvokeAsync(StateHasChanged);
+                        }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    System.Threading.Interlocked.Exchange(ref _tokenSyncInFlight, 0);
+                }
+            }
+        }
+        catch { }
+    }
+
     private async Task LoadLastShiftTokenCountsAsync()
     {
+        // 1. Primary: Live expected count from server (includes Z-Report handover + TokenAuditLogs retirements/replenishments + open-shift sales/redemptions)
+        try
+        {
+            var expected = await PosService.GetExpectedTokenCountsAsync(TerminalName);
+            if (expected.HasValue)
+            {
+                _lastShiftBeerTokenCount = expected.Value.Beer;
+                _lastShiftMixedTokenCount = expected.Value.Mixed;
+                try
+                {
+                    await JSRuntime.InvokeVoidAsync("localStorage.setItem", "gfc_pos_expected_beer_tokens", _lastShiftBeerTokenCount.ToString());
+                    await JSRuntime.InvokeVoidAsync("localStorage.setItem", "gfc_pos_expected_mixed_tokens", _lastShiftMixedTokenCount.ToString());
+                }
+                catch { }
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[POS] Error loading expected token counts from server: {ex.Message}");
+        }
+
+        // 2. Offline fallback: Last cached expected counts saved on this terminal
+        try
+        {
+            var cachedBeer = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "gfc_pos_expected_beer_tokens");
+            var cachedMixed = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "gfc_pos_expected_mixed_tokens");
+            if (int.TryParse(cachedBeer, out var bVal) && int.TryParse(cachedMixed, out var mVal))
+            {
+                _lastShiftBeerTokenCount = bVal;
+                _lastShiftMixedTokenCount = mVal;
+                return;
+            }
+        }
+        catch { }
+
+        // 3. Final fallback: Latest Z-Report physical token count
         try
         {
             var reports = await PosService.GetZReportsAsync(TerminalName);
@@ -12825,7 +12930,7 @@
                     foreach (var kvp in dict)
                     {
                         var keyUpper = kvp.Key.ToUpperInvariant();
-                        if (keyUpper.Contains("BEER"))
+                        if (keyUpper.Contains("BEER") || keyUpper.Contains("SELTZER") || keyUpper.Contains("CIDER"))
                         {
                             beer += kvp.Value;
                         }
@@ -13000,6 +13105,7 @@
 
         _activeTokenCountKey = _activeCloseoutTokenKeys.FirstOrDefault() ?? "Beer Token";
         _tokenCountInputString = "";
+        _ = LoadLastShiftTokenCountsAsync().ContinueWith(_ => InvokeAsync(StateHasChanged));
     }
     private void SwitchCloseoutTokenKey(string key)
     {

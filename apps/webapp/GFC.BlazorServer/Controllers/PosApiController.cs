@@ -1451,6 +1451,214 @@ public class PosApiController : ControllerBase
         return Ok(reports);
     }
 
+    /// <summary>
+    /// Returns the live expected Beer and Mixed Drink token counts by combining:
+    /// 1) The latest Z-Report physical token count (or TokenAuditLog baseline if newer)
+    /// 2) Any TokenAuditLog replenishments/retirements/adjustments since then
+    /// 3) Open-shift token sales (-) and redemptions (+) since the last Z-Report
+    /// </summary>
+    [HttpGet("tokens/expected")]
+    public async Task<ActionResult<object>> GetExpectedTokenCounts([FromQuery] string? terminalName = null)
+    {
+        if (!string.IsNullOrWhiteSpace(terminalName))
+        {
+            TouchTerminalLastSeen(terminalName);
+        }
+
+        using var db = await _dbFactory.CreateDbContextAsync();
+
+        var latestZ = await db.PosZReports
+            .AsNoTracking()
+            .Where(r => !string.IsNullOrWhiteSpace(r.PhysicalTokensJson))
+            .OrderByDescending(r => r.Timestamp)
+            .FirstOrDefaultAsync();
+
+        var auditLogs = await db.TokenAuditLogs
+            .AsNoTracking()
+            .OrderBy(l => l.Timestamp)
+            .ToListAsync();
+
+        var lastBeerAudit = auditLogs.LastOrDefault(l =>
+            (l.TokenName ?? "").ToUpperInvariant().Contains("BEER") &&
+            (l.Status == "AUDIT_BASELINE_SET" || l.Status == "BALANCED" || l.Status == "LEGACY_INFLOW" || l.Status == "SHRINKAGE"));
+        var lastMixedAudit = auditLogs.LastOrDefault(l =>
+            ((l.TokenName ?? "").ToUpperInvariant().Contains("MIXED") || (l.TokenName ?? "").ToUpperInvariant().Contains("DRINK")) &&
+            (l.Status == "AUDIT_BASELINE_SET" || l.Status == "BALANCED" || l.Status == "LEGACY_INFLOW" || l.Status == "SHRINKAGE"));
+
+        int runningBeer = 0;
+        int runningMixed = 0;
+        DateTime baselineTime = DateTime.MinValue;
+
+        if (lastBeerAudit != null || lastMixedAudit != null)
+        {
+            if (lastBeerAudit != null && lastMixedAudit != null)
+                baselineTime = lastBeerAudit.Timestamp < lastMixedAudit.Timestamp ? lastBeerAudit.Timestamp : lastMixedAudit.Timestamp;
+            else
+                baselineTime = (lastBeerAudit ?? lastMixedAudit)!.Timestamp;
+
+            if (lastBeerAudit != null) runningBeer = lastBeerAudit.ActualCount;
+            if (lastMixedAudit != null) runningMixed = lastMixedAudit.ActualCount;
+        }
+
+        // Start from the latest Z-Report if it is at or after the baseline audit
+        var events = new List<(DateTime Timestamp, string Kind, PosZReport? Z, TokenAuditLogEntry? Log)>();
+
+        var zReportsSince = await db.PosZReports
+            .AsNoTracking()
+            .Where(r => r.Timestamp >= baselineTime && !string.IsNullOrWhiteSpace(r.PhysicalTokensJson))
+            .OrderBy(r => r.Timestamp)
+            .ToListAsync();
+
+        foreach (var z in zReportsSince)
+            events.Add((z.Timestamp, "Z", z, null));
+
+        foreach (var l in auditLogs.Where(l => l.Timestamp > baselineTime))
+            events.Add((l.Timestamp, "LOG", null, l));
+
+        foreach (var ev in events.OrderBy(e => e.Timestamp))
+        {
+            if (ev.Kind == "Z" && ev.Z != null)
+            {
+                try
+                {
+                    var dict = JsonSerializer.Deserialize<Dictionary<string, int>>(ev.Z.PhysicalTokensJson!);
+                    if (dict != null)
+                    {
+                        int? bCount = null;
+                        int? mCount = null;
+                        foreach (var kvp in dict)
+                        {
+                            var keyUpper = kvp.Key.ToUpperInvariant();
+                            if (keyUpper.Contains("BEER") || keyUpper.Contains("SELTZER") || keyUpper.Contains("CIDER"))
+                                bCount = (bCount ?? 0) + kvp.Value;
+                            else
+                                mCount = (mCount ?? 0) + kvp.Value;
+                        }
+                        if (bCount.HasValue) runningBeer = bCount.Value;
+                        if (mCount.HasValue) runningMixed = mCount.Value;
+                    }
+                }
+                catch { }
+            }
+            else if (ev.Kind == "LOG" && ev.Log != null)
+            {
+                var l = ev.Log;
+                bool isBeer = (l.TokenName ?? "").ToUpperInvariant().Contains("BEER");
+                bool isMixed = (l.TokenName ?? "").ToUpperInvariant().Contains("MIXED") || (l.TokenName ?? "").ToUpperInvariant().Contains("DRINK");
+
+                if (l.Status == "AUDIT_BASELINE_SET" || l.Status == "BALANCED" || l.Status == "LEGACY_INFLOW" || l.Status == "SHRINKAGE")
+                {
+                    if (isBeer) runningBeer = l.ActualCount;
+                    if (isMixed) runningMixed = l.ActualCount;
+                }
+                else if (l.Status == "STOCK_REPLENISHED")
+                {
+                    if (isBeer) runningBeer = Math.Max(0, runningBeer + l.Variance);
+                    if (isMixed) runningMixed = Math.Max(0, runningMixed + l.Variance);
+                }
+                else if (l.Status == "OLD_TOKENS_RETIRED" || l.Status == "LEGACY_RETIRED")
+                {
+                    if (isBeer) runningBeer = Math.Max(0, runningBeer - l.Variance);
+                    if (isMixed) runningMixed = Math.Max(0, runningMixed - l.Variance);
+                }
+            }
+        }
+
+        // Apply live open-shift token sales (-) and redemptions (+) occurring after the latest Z-Report
+        DateTime openShiftStart = latestZ?.Timestamp ?? baselineTime;
+        if (openShiftStart > DateTime.MinValue)
+        {
+            var openSales = await db.PosSales
+                .AsNoTracking()
+                .Where(s => s.Timestamp > openShiftStart && !string.IsNullOrEmpty(s.ItemsJson))
+                .ToListAsync();
+
+            foreach (var s in openSales)
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(s.ItemsJson);
+                    if (doc.RootElement.ValueKind != JsonValueKind.Array) continue;
+
+                    foreach (var el in doc.RootElement.EnumerateArray())
+                    {
+                        string name = GetStringProp(el, "Name", "name") ?? "";
+                        string category = GetStringProp(el, "Category", "category") ?? "";
+                        bool isTokenApplied = GetBoolProp(el, "IsTokenApplied", "isTokenApplied");
+                        decimal price = GetDecimalProp(el, "Price", "price");
+                        int qty = GetIntProp(el, "Quantity", "quantity");
+                        if (qty <= 0) continue;
+
+                        string nameUpper = name.ToUpperInvariant();
+                        string catUpper = category.ToUpperInvariant();
+
+                        bool isSale = !isTokenApplied &&
+                                      (catUpper == "TOKENS" || catUpper == "TOKEN" || nameUpper.Contains("TOKEN SALE")) &&
+                                      !nameUpper.Contains("TOKEN REDEEMED") &&
+                                      !nameUpper.Contains("(CREDITED");
+
+                        if (isSale)
+                        {
+                            if (nameUpper.Contains("MIXED") || nameUpper.Contains("DRINK")) runningMixed -= qty;
+                            else runningBeer -= qty;
+                        }
+
+                        bool isRedeem = isTokenApplied ||
+                                        nameUpper.Contains("TOKEN REDEEMED") ||
+                                        nameUpper.Contains("(CREDITED") ||
+                                        catUpper == "TOKEN_CREDIT" ||
+                                        (price == 0 && nameUpper.Contains("TOKEN") && !nameUpper.Contains("TOKEN SALE"));
+
+                        if (isRedeem)
+                        {
+                            if (nameUpper.Contains("BEER") || nameUpper.Contains("SELTZER") || nameUpper.Contains("CIDER")) runningBeer += qty;
+                            else runningMixed += qty;
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        runningBeer = Math.Max(0, runningBeer);
+        runningMixed = Math.Max(0, runningMixed);
+
+        return Ok(new
+        {
+            beer = runningBeer,
+            mixed = runningMixed,
+            asOf = DateTime.Now
+        });
+    }
+
+    private static string? GetStringProp(JsonElement el, string p1, string p2)
+    {
+        if (el.TryGetProperty(p1, out var v) && v.ValueKind == JsonValueKind.String) return v.GetString();
+        if (el.TryGetProperty(p2, out var v2) && v2.ValueKind == JsonValueKind.String) return v2.GetString();
+        return null;
+    }
+
+    private static bool GetBoolProp(JsonElement el, string p1, string p2)
+    {
+        if (el.TryGetProperty(p1, out var v) && (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False)) return v.GetBoolean();
+        if (el.TryGetProperty(p2, out var v2) && (v2.ValueKind == JsonValueKind.True || v2.ValueKind == JsonValueKind.False)) return v2.GetBoolean();
+        return false;
+    }
+
+    private static decimal GetDecimalProp(JsonElement el, string p1, string p2)
+    {
+        if (el.TryGetProperty(p1, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDecimal(out var d)) return d;
+        if (el.TryGetProperty(p2, out var v2) && v2.ValueKind == JsonValueKind.Number && v2.TryGetDecimal(out var d2)) return d2;
+        return 0m;
+    }
+
+    private static int GetIntProp(JsonElement el, string p1, string p2)
+    {
+        if (el.TryGetProperty(p1, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i)) return i;
+        if (el.TryGetProperty(p2, out var v2) && v2.ValueKind == JsonValueKind.Number && v2.TryGetInt32(out var i2)) return i2;
+        return 0;
+    }
+
     [HttpGet("z-report/{id}")]
     public async Task<ActionResult<PosZReportDto?>> GetZReport(Guid id)
     {

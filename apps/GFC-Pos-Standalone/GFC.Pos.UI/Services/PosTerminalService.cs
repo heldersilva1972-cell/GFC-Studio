@@ -1102,6 +1102,24 @@ public class PosTerminalService : IPosTerminalService, IDisposable
         return reports.OrderByDescending(r => r.Timestamp).ToList();
     }
 
+    public async Task<(int Beer, int Mixed)?> GetExpectedTokenCountsAsync(string terminalName)
+    {
+        try
+        {
+            if (!await _connectivity.GateAsync("GetExpectedTokenCounts")) return null;
+            var url = $"api/pos/tokens/expected?terminalName={Uri.EscapeDataString(terminalName ?? "")}";
+            var res = await _http.GetFromJsonAsync<JsonElement>(url);
+            if (res.ValueKind == JsonValueKind.Object)
+            {
+                int beer = res.TryGetProperty("beer", out var b) && b.TryGetInt32(out var bi) ? bi : 0;
+                int mixed = res.TryGetProperty("mixed", out var m) && m.TryGetInt32(out var mi) ? mi : 0;
+                return (beer, mixed);
+            }
+        }
+        catch { }
+        return null;
+    }
+
     public async Task<PosZReportDto?> GetZReportAsync(Guid id)
     {
         try 
