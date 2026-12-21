@@ -31,10 +31,18 @@ namespace GFC.Core.Services
         {
             var shifts = _repository.GetByDateRange(startDate, endDate);
             
-            // Post-processing to fix stale "Beginning Cash" for Drafts
-            foreach (var shift in shifts.Where(s => (s.Status == "Draft" || s.Status == "Submitted") && string.Equals(s.ShiftType, "Night", StringComparison.OrdinalIgnoreCase)))
+            // Post-processing to fix stale "Beginning Cash" for Draft Night shifts only.
+            // Never overwrite Submitted/edited shifts, Full Day shifts, or pull from placeholder ("Club Closed" / "Included in Full Day Closeout") Day shifts.
+            foreach (var shift in shifts.Where(s =>
+                string.Equals(s.Status, "Draft", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(s.ShiftType, "Night", StringComparison.OrdinalIgnoreCase) &&
+                (s.Notes == null || !s.Notes.Contains("[Full Day Shift]", StringComparison.OrdinalIgnoreCase))))
             {
-                var dayShift = shifts.FirstOrDefault(s => s.ShiftDate.Date == shift.ShiftDate.Date && string.Equals(s.ShiftType, "Day", StringComparison.OrdinalIgnoreCase));
+                var dayShift = shifts.FirstOrDefault(s =>
+                    s.ShiftDate.Date == shift.ShiftDate.Date &&
+                    string.Equals(s.ShiftType, "Day", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(s.EmployeeName, "Club Closed", StringComparison.OrdinalIgnoreCase) &&
+                    (s.Notes == null || !s.Notes.Contains("Included in Full Day Closeout", StringComparison.OrdinalIgnoreCase)));
                 if (dayShift != null && dayShift.EndingCash > 0)
                 {
                     shift.StartingCash = dayShift.EndingCash;
