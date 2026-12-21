@@ -247,6 +247,15 @@
                                 <span class="ribbon-label">Door Activity</span>
                             </a>
                         }
+                        @foreach (var sc in _extraShortcuts.Where(s => IsExtraShortcutEnabled(s.Href) && HasExtraShortcutAccess(s)))
+                        {
+                            <a href="@sc.Href" class="ribbon-item">
+                                <div class="ribbon-icon-wrapper @sc.ColorClass">
+                                    <i class="bi @sc.Icon"></i>
+                                </div>
+                                <span class="ribbon-label">@sc.Label</span>
+                            </a>
+                        }
                     </div>
                 }
 
@@ -847,6 +856,35 @@
                         </div>
                     }
                 </div>
+
+                @foreach (var grp in _extraShortcuts.Where(HasExtraShortcutAccess).GroupBy(s => s.Section))
+                {
+                    <div class="mt-3">
+                        <div class="text-muted fw-bold text-uppercase mb-2" style="font-size: 0.68rem; letter-spacing: 0.6px;">@grp.Key</div>
+                        <div class="row g-2">
+                            @foreach (var sc in grp)
+                            {
+                                var scHref = sc.Href;
+                                var scId = "qa-ext-" + scHref.Trim('/').Replace("/", "-");
+                                <div class="col-lg-4 col-md-6 col-12">
+                                    <label class="panel-check p-2.5 border rounded-3 d-flex justify-content-between align-items-center mb-0 w-100" style="cursor: pointer;">
+                                        <div class="d-flex align-items-center gap-2.5">
+                                            <div class="ribbon-icon-wrapper @sc.ColorClass" style="width: 32px; height: 32px; font-size: 0.85rem;">
+                                                <i class="bi @sc.Icon"></i>
+                                            </div>
+                                            <span class="fw-semibold text-dark" style="font-size: 0.84rem;">@sc.Label</span>
+                                        </div>
+                                        <input class="form-check-input m-0"
+                                               type="checkbox"
+                                               checked="@IsExtraShortcutEnabled(scHref)"
+                                               @onchange="e => ToggleExtraShortcutAsync(scHref, e.Value is bool b && b)"
+                                               id="@scId">
+                                    </label>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
             </div>
         </div>
         <div class="panel-footer">
@@ -1153,6 +1191,82 @@
         public bool QaShowEmployeeHours { get; set; } = true;
         public bool QaShowPosAudit { get; set; } = true;
         public bool QaShowDoorActivity { get; set; } = true;
+        public List<string> EnabledExtraShortcuts { get; set; } = new();
+    }
+
+    private sealed record ExtraShortcutDef(string Section, string Label, string Href, string PermissionRoute, string Icon, string ColorClass);
+
+    private static readonly ExtraShortcutDef[] _extraShortcuts = new[]
+    {
+        // Membership
+        new ExtraShortcutDef("Membership", "Members Info", "/members", "/members", "bi-people", "icon-blue"),
+        new ExtraShortcutDef("Membership", "Life Eligibility", "/life-eligibility", "/life-eligibility", "bi-award", "icon-gold"),
+        new ExtraShortcutDef("Membership", "Non-Portuguese Queue", "/np-queue", "/np-queue", "bi-arrow-up-right-circle", "icon-blue"),
+        new ExtraShortcutDef("Membership", "Club Bylaws", "/bylaws", "/bylaws", "bi-file-earmark-text", "icon-purple"),
+        new ExtraShortcutDef("Membership", "Directors", "/directors", "/directors", "bi-people-fill", "icon-purple"),
+        new ExtraShortcutDef("Membership", "Physical Keys", "/physicalkeys", "/physicalkeys", "bi-key", "icon-gold"),
+
+        // Hall Rentals
+        new ExtraShortcutDef("Hall Rentals", "Pricing Guide", "/hall-rentals/pricing-guide", "/hall-rentals", "bi-bar-chart-fill", "icon-rose"),
+        new ExtraShortcutDef("Hall Rentals", "Liquor on Hand", "/hall-rentals/liquor-menu", "/hall-rentals", "bi-cup-straw", "icon-rose"),
+        new ExtraShortcutDef("Hall Rentals", "Rental Policy", "/hall-rentals/policy-guide", "/hall-rentals", "bi-file-earmark-ruled", "icon-rose"),
+        new ExtraShortcutDef("Hall Rentals", "Traffic & Analytics", "/hall-rentals/analytics", "/hall-rentals", "bi-graph-up-arrow", "icon-rose"),
+
+        // Finance
+        new ExtraShortcutDef("Finance", "Financial Overview", "/finance/overview", "/finance/overview", "bi-activity", "icon-green"),
+        new ExtraShortcutDef("Finance", "Deposits", "/finance/deposits", "/finance/deposits", "bi-safe2", "icon-green"),
+        new ExtraShortcutDef("Finance", "Club Events Financials", "/finance/club-events", "/finance/club-events", "bi-calendar-event", "icon-green"),
+        new ExtraShortcutDef("Finance", "Payroll Center", "/finance/payroll-center", "/finance/payroll-center", "bi-bank", "icon-green"),
+
+        // Bar
+        new ExtraShortcutDef("Bar", "Bar/Lottery Sales", "/admin/bar-sales", "/admin/bar-sales", "bi-cup-straw", "icon-gold"),
+        new ExtraShortcutDef("Bar", "Bar/Lottery Entries", "/finance/bar-lottery-sales", "/finance/bar-lottery-sales", "bi-journal-check", "icon-gold"),
+
+        // Bingo
+        new ExtraShortcutDef("Bingo", "Bingo Setup", "/admin/bingo/setup", "/admin/bingo/setup", "bi-gear-wide-connected", "icon-gold"),
+
+        // POS System
+        new ExtraShortcutDef("POS System", "POS Menu Manager", "/admin/pos-menu", "/admin/pos-menu", "bi-list-check", "icon-blue"),
+        new ExtraShortcutDef("POS System", "Customer Displays", "/admin/pos-customer-displays", "/admin/pos-customer-displays", "bi-tv", "icon-blue"),
+        new ExtraShortcutDef("POS System", "Liquor Hub", "/liquor/hub", "/liquor/hub", "bi-cart", "icon-blue"),
+        new ExtraShortcutDef("POS System", "Wholesale Pricing", "/liquor/wholesale-pricing", "/liquor/hub", "bi-tags", "icon-blue"),
+        new ExtraShortcutDef("POS System", "General Inventory", "/liquor/general-inventory", "/liquor/general-inventory", "bi-box-seam", "icon-blue"),
+
+        // Administration
+        new ExtraShortcutDef("Administration", "Users / Workstations", "/users", "/users", "bi-people-fill", "icon-purple"),
+        new ExtraShortcutDef("Administration", "Club & General Settings", "/admin/website-settings", "/admin/website-settings", "bi-gear-wide-connected", "icon-purple"),
+        new ExtraShortcutDef("Administration", "Administrative Logs", "/admin/audit-logs", "/admin/audit-logs", "bi-journal-text", "icon-purple"),
+        new ExtraShortcutDef("Administration", "Reporting & Tableau API", "/admin/reporting-api", "/admin/reporting-api", "bi-bar-chart-steps", "icon-purple"),
+        new ExtraShortcutDef("Administration", "Data Export", "/export", "/export", "bi-file-earmark-excel", "icon-green"),
+
+        // Controllers
+        new ExtraShortcutDef("Controllers", "Access Controllers", "/controllers", "/controllers", "bi-hdd-network", "icon-purple"),
+
+        // Camera System
+        new ExtraShortcutDef("Camera System", "View Monitor", "/cameras/view", "/cameras/view", "bi-display", "icon-blue"),
+        new ExtraShortcutDef("Camera System", "System Setup", "/cameras/configure", "/cameras/configure", "bi-gear", "icon-blue"),
+        new ExtraShortcutDef("Camera System", "Audit Log", "/cameras/audit", "/cameras/audit", "bi-journal-text", "icon-blue"),
+
+        // System
+        new ExtraShortcutDef("System", "Infrastructure Hub", "/admin/operations", "/admin/operations", "bi-cpu", "icon-rose"),
+        new ExtraShortcutDef("System", "Text & Email Setup", "/admin/system/communications", "/admin/system/communications", "bi-envelope", "icon-rose"),
+        new ExtraShortcutDef("System", "System Alert Registry", "/admin/system/alerts", "/admin/system/alerts", "bi-exclamation-octagon", "icon-rose"),
+    };
+
+    private HashSet<string> _enabledExtraShortcuts = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> _allowedExtraShortcutRoutes = new(StringComparer.OrdinalIgnoreCase);
+
+    private bool HasExtraShortcutAccess(ExtraShortcutDef sc) =>
+        _allowedExtraShortcutRoutes.Contains(sc.PermissionRoute);
+
+    private bool IsExtraShortcutEnabled(string href) =>
+        _enabledExtraShortcuts.Contains(href);
+
+    private async Task ToggleExtraShortcutAsync(string href, bool isChecked)
+    {
+        if (isChecked) _enabledExtraShortcuts.Add(href);
+        else _enabledExtraShortcuts.Remove(href);
+        await SavePreferencesAsync();
     }
 
     private async Task SavePreferencesAsync()
@@ -1198,7 +1312,8 @@
                 QaShowIncomeStreams = QaShowIncomeStreams,
                 QaShowEmployeeHours = QaShowEmployeeHours,
                 QaShowPosAudit = QaShowPosAudit,
-                QaShowDoorActivity = QaShowDoorActivity
+                QaShowDoorActivity = QaShowDoorActivity,
+                EnabledExtraShortcuts = _enabledExtraShortcuts.ToList()
             };
             var json = System.Text.Json.JsonSerializer.Serialize(prefs);
             await JS.InvokeVoidAsync("localStorage.setItem", "dashboard_prefs", json);
@@ -1257,6 +1372,7 @@
                     QaShowEmployeeHours = prefs.QaShowEmployeeHours;
                     QaShowPosAudit = prefs.QaShowPosAudit;
                     QaShowDoorActivity = prefs.QaShowDoorActivity;
+                    _enabledExtraShortcuts = new HashSet<string>(prefs.EnabledExtraShortcuts ?? new(), StringComparer.OrdinalIgnoreCase);
                 }
             }
         }
@@ -1342,6 +1458,16 @@
                 _canViewIncomeStreams = isMasterAdmin || UserManagementService.UserHasPageAccess(userId, "/finance/income");
                 _canViewEmployeeHours = isMasterAdmin || UserManagementService.UserHasPageAccess(userId, "/finance/employee-hours");
                 _canViewPosAudit = isMasterAdmin || UserManagementService.UserHasPageAccess(userId, "/admin/pos-audit");
+
+                var allowedRoutes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var permRoute in _extraShortcuts.Select(s => s.PermissionRoute).Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    if (isMasterAdmin || UserManagementService.UserHasPageAccess(userId, permRoute))
+                    {
+                        allowedRoutes.Add(permRoute);
+                    }
+                }
+                _allowedExtraShortcutRoutes = allowedRoutes;
             }
         });
 
