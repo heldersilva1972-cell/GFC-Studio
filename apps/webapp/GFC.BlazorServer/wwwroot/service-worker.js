@@ -61,6 +61,11 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
     const url = new URL(event.request.url);
 
+    // Never intercept TV Message Board routes so /display stays self-contained
+    if (url.pathname.startsWith('/display') || url.pathname.startsWith('/api/board') || url.pathname.startsWith('/signage-uploads')) {
+        return;
+    }
+
     // ONLY intercept internal static assets we want to cache
     // Everything else (navigation, SignalR, API, External scripts) passes through to the browser
     const isStaticAsset = STATIC_ASSETS.some(asset => url.pathname === asset || url.pathname.startsWith('/images/'));

@@ -1,0 +1,827 @@
+@page "/display"
+@model GFC.BlazorServer.Pages.DisplayModel
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>@Model.BoardTitle</title>
+    <style>
+        :root {
+            --bg-dark: #070b14;
+            --text-primary: #f8fafc;
+            --text-secondary: #cbd5e1;
+            --accent: #eab308;
+            --accent-soft: rgba(234, 179, 8, 0.16);
+            --card-bg: rgba(15, 23, 42, 0.72);
+            --ticker-height: 0px;
+        }
+
+        *, *::before, *::after { box-sizing: border-box; }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            font-family: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+            cursor: none;
+            user-select: none;
+        }
+
+        /* Theme palettes (all built in the sleek dark Midnight Blue family) */
+        .theme-midnight {
+            --accent: #38bdf8;
+            --accent-soft: rgba(56, 189, 248, 0.18);
+            --slide-bg: radial-gradient(circle at 80% 20%, #0c2c4d 0%, #0b1328 52%, #050914 100%);
+        }
+        .theme-gold {
+            --accent: #fbbf24;
+            --accent-soft: rgba(251, 191, 36, 0.16);
+            --slide-bg: radial-gradient(circle at 20% 20%, #1e293b 0%, #0c1322 54%, #050811 100%);
+        }
+        .theme-emerald {
+            --accent: #2dd4bf;
+            --accent-soft: rgba(45, 212, 191, 0.16);
+            --slide-bg: radial-gradient(circle at 20% 80%, #0f3443 0%, #0a1826 54%, #050a12 100%);
+        }
+        .theme-crimson {
+            --accent: #a78bfa;
+            --accent-soft: rgba(167, 139, 250, 0.18);
+            --slide-bg: radial-gradient(circle at 80% 20%, #241f4d 0%, #0f1226 54%, #060812 100%);
+        }
+
+        #stage {
+            position: relative;
+            width: 100vw;
+            height: calc(100vh - var(--ticker-height));
+            overflow: hidden;
+        }
+
+        .slide {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            background: var(--slide-bg, radial-gradient(circle at 80% 20%, #0c2c4d 0%, #0b1328 52%, #050914 100%));
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.9s ease, transform 0.9s ease;
+            will-change: opacity, transform;
+            contain: layout style paint;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .slide.active {
+            opacity: 1;
+            z-index: 2;
+        }
+
+        .transition-slide .slide {
+            transform: translateX(4%);
+        }
+        .transition-slide .slide.active {
+            transform: translateX(0);
+        }
+
+        /* Message-only slide (no heavy backdrop-filter so Smart TV GPUs stay silky smooth) */
+        .slide-message-card {
+            width: 84vw;
+            max-width: 1620px;
+            padding: clamp(2rem, 5vh, 5rem) clamp(2.5rem, 5vw, 5.5rem);
+            border-radius: 28px;
+            background: rgba(12, 19, 34, 0.88);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-left: 10px solid var(--accent);
+            box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55);
+        }
+
+        .slide-eyebrow {
+            display: inline-block;
+            padding: 0.45rem 1.2rem;
+            border-radius: 999px;
+            background: var(--accent-soft);
+            color: var(--accent);
+            font-size: clamp(0.95rem, 1.35vw, 1.65rem);
+            font-weight: 700;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            margin-bottom: clamp(1rem, 2.2vh, 2rem);
+        }
+
+        .slide-title {
+            margin: 0;
+            font-size: clamp(2.4rem, 4.6vw, 5.6rem);
+            line-height: 1.08;
+            font-weight: 800;
+            letter-spacing: -0.02em;
+            color: var(--text-primary);
+            word-wrap: break-word;
+        }
+
+        .slide-body {
+            margin-top: clamp(1.1rem, 2.5vh, 2.4rem);
+            font-size: clamp(1.4rem, 2.35vw, 2.9rem);
+            line-height: 1.42;
+            color: var(--text-secondary);
+            white-space: pre-line;
+            word-wrap: break-word;
+        }
+
+        /* Split Image + Text slide */
+        .slide-split {
+            display: grid;
+            grid-template-columns: 1.05fr 1fr;
+            width: 100%;
+            height: 100%;
+            align-items: stretch;
+        }
+
+        .slide-split-text {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            padding: clamp(2.2rem, 5vh, 5rem) clamp(2.5rem, 4.5vw, 5rem);
+        }
+
+        .slide-split-media {
+            position: relative;
+            overflow: hidden;
+            background: #04060c;
+        }
+
+        .slide-split-media img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        /* Overlay Image + Text slide */
+        .slide-overlay-bg {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            filter: brightness(0.42);
+        }
+
+        .slide-overlay-scrim {
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(90deg, rgba(5, 8, 17, 0.92) 0%, rgba(5, 8, 17, 0.58) 55%, rgba(5, 8, 17, 0.30) 100%);
+        }
+
+        .slide-overlay-content {
+            position: relative;
+            z-index: 2;
+            width: 82vw;
+            max-width: 1500px;
+            padding: clamp(2rem, 4vh, 4rem);
+        }
+
+        /* Full-screen Photo & Photo Slideshow */
+        .photo-blur-bg {
+            position: absolute;
+            inset: -4%;
+            width: 108%;
+            height: 108%;
+            object-fit: cover;
+            filter: blur(28px) brightness(0.32);
+            transform: scale(1.05);
+        }
+
+        .photo-fg {
+            position: relative;
+            z-index: 2;
+            max-width: 100%;
+            max-height: 100%;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+
+        .photo-zoom .photo-fg {
+            animation: kenBurns 12s ease-in-out forwards;
+        }
+
+        @@keyframes kenBurns {
+            0% { transform: scale(1); }
+            100% { transform: scale(1.06); }
+        }
+
+        .photo-caption {
+            position: absolute;
+            left: 3vw;
+            bottom: 3.5vh;
+            z-index: 3;
+            padding: 0.7rem 1.5rem;
+            border-radius: 14px;
+            background: rgba(5, 8, 17, 0.72);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            backdrop-filter: blur(10px);
+            font-size: clamp(1.1rem, 1.8vw, 2.2rem);
+            font-weight: 600;
+            color: var(--text-primary);
+            max-width: 72vw;
+        }
+
+        .photo-dots {
+            position: absolute;
+            right: 3vw;
+            bottom: 4.5vh;
+            z-index: 3;
+            display: flex;
+            gap: 0.55rem;
+        }
+
+        .photo-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.35);
+            transition: background 0.3s ease, transform 0.3s ease;
+        }
+
+        .photo-dot.active {
+            background: var(--accent);
+            transform: scale(1.25);
+        }
+
+        /* Standby screen */
+        .standby {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 4vw;
+            background: radial-gradient(circle at 50% 35%, #162238 0%, #090e1a 60%, #050811 100%);
+        }
+
+        .standby img {
+            max-height: 22vh;
+            max-width: 30vw;
+            object-fit: contain;
+            margin-bottom: 3vh;
+            border-radius: 18px;
+        }
+
+        .standby-title {
+            font-size: clamp(2.6rem, 4.8vw, 5.4rem);
+            font-weight: 800;
+            letter-spacing: -0.02em;
+            color: #ffffff;
+            margin: 0;
+        }
+
+        .standby-subtitle {
+            margin-top: 1.5vh;
+            font-size: clamp(1.3rem, 2.1vw, 2.4rem);
+            color: #94a3b8;
+        }
+
+        .standby-clock {
+            margin-top: 4.5vh;
+            font-size: clamp(2.4rem, 4vw, 4.4rem);
+            font-weight: 700;
+            color: var(--accent);
+            letter-spacing: 0.04em;
+        }
+
+        /* Corner clock */
+        #corner-clock {
+            position: fixed;
+            z-index: 20;
+            padding: 0.55rem 1.25rem;
+            border-radius: 14px;
+            background: rgba(5, 8, 17, 0.62);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            backdrop-filter: blur(10px);
+            font-size: clamp(1.1rem, 1.5vw, 1.9rem);
+            font-weight: 700;
+            color: #f8fafc;
+            letter-spacing: 0.04em;
+            display: none;
+        }
+        #corner-clock.pos-TopRight { top: 2.2vh; right: 2.2vw; }
+        #corner-clock.pos-TopLeft { top: 2.2vh; left: 2.2vw; }
+        #corner-clock.pos-BottomRight { bottom: calc(var(--ticker-height) + 2.2vh); right: 2.2vw; }
+
+        /* Slide progress bar (GPU scaleX instead of layout-thrashing width) */
+        #progress-track {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: var(--ticker-height);
+            height: 6px;
+            background: rgba(255, 255, 255, 0.1);
+            z-index: 25;
+            display: none;
+            overflow: hidden;
+            contain: strict;
+        }
+        #progress-fill {
+            height: 100%;
+            width: 100%;
+            transform-origin: left center;
+            transform: scaleX(0);
+            will-change: transform;
+            background: var(--accent);
+        }
+
+        /* Bottom ticker bar (isolated GPU layer so slide fades never make it jitter) */
+        #ticker-bar {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: 58px;
+            background: #0b1120;
+            border-top: 2px solid var(--accent);
+            display: none;
+            align-items: center;
+            overflow: hidden;
+            z-index: 30;
+            contain: strict;
+            transform: translate3d(0, 0, 0);
+            will-change: transform;
+        }
+        #ticker-content {
+            white-space: nowrap;
+            display: inline-block;
+            font-size: 1.55rem;
+            font-weight: 600;
+            color: #f8fafc;
+            will-change: transform;
+            backface-visibility: hidden;
+            transform: translate3d(100vw, 0, 0);
+            animation: tickerScroll 22s linear infinite;
+        }
+        @@keyframes tickerScroll {
+            0% { transform: translate3d(100vw, 0, 0); }
+            100% { transform: translate3d(-100%, 0, 0); }
+        }
+    </style>
+</head>
+<body>
+    <div id="stage">
+        <div class="standby" id="standby-screen">
+            @if (!string.IsNullOrWhiteSpace(Model.StandbyLogoUrl))
+            {
+                <img src="@Model.StandbyLogoUrl" alt="@Model.BoardTitle" />
+            }
+            <h1 class="standby-title" id="standby-title">@Model.BoardTitle</h1>
+            <div class="standby-subtitle" id="standby-subtitle">@Model.StandbySubtitle</div>
+            <div class="standby-clock" id="standby-clock"></div>
+        </div>
+    </div>
+
+    <div id="corner-clock" class="pos-TopRight"></div>
+    <div id="progress-track"><div id="progress-fill"></div></div>
+    <div id="ticker-bar"><div id="ticker-content"></div></div>
+
+    <script>
+        (function () {
+            "use strict";
+
+            // Keep device token strictly in JS memory (never localStorage/cookies)
+            const urlParams = new URLSearchParams(window.location.search);
+            const deviceToken = urlParams.get("token") || @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.DeviceToken));
+            let pollIntervalMs = @Model.PollIntervalSeconds * 1000;
+
+            let currentVersionHash = null;
+            let slidesData = [];
+            let currentSettings = {
+                boardTitle: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.BoardTitle)),
+                standbySubtitle: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.StandbySubtitle)),
+                standbyLogoUrl: @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.StandbyLogoUrl)),
+                defaultTheme: "Gold",
+                transitionStyle: "Fade",
+                showClock: true,
+                clockFormat: "12h",
+                clockPosition: "TopRight",
+                showProgressBar: true,
+                showBoardTitleOnSlides: @(Model.ShowBoardTitleOnSlides ? "true" : "false"),
+                showTicker: false,
+                tickerText: ""
+            };
+
+            let currentSlideIndex = 0;
+            let currentPhotoIndex = 0;
+            let slideTimer = null;
+            let photoTimer = null;
+            let pollTimer = null;
+
+            const stage = document.getElementById("stage");
+            const cornerClock = document.getElementById("corner-clock");
+            const progressTrack = document.getElementById("progress-track");
+            const progressFill = document.getElementById("progress-fill");
+            const tickerBar = document.getElementById("ticker-bar");
+            const tickerContent = document.getElementById("ticker-content");
+
+            function formatNow(format) {
+                const now = new Date();
+                return now.toLocaleTimeString([], {
+                    hour: "numeric",
+                    minute: "2-digit",
+                    hour12: format !== "24h"
+                });
+            }
+
+            function tickClock() {
+                const txt = formatNow(currentSettings.clockFormat);
+                cornerClock.textContent = txt;
+                const sc = document.getElementById("standby-clock");
+                if (sc) sc.textContent = txt;
+            }
+            setInterval(tickClock, 1000);
+            tickClock();
+
+            function themeClass(theme) {
+                switch ((theme || "").toLowerCase()) {
+                    case "midnight": return "theme-midnight";
+                    case "emerald": return "theme-emerald";
+                    case "crimson": return "theme-crimson";
+                    default: return "theme-gold";
+                }
+            }
+
+            function applyChromeSettings() {
+                document.title = currentSettings.boardTitle || "TV Message Board";
+                document.body.classList.toggle("transition-slide", currentSettings.transitionStyle === "Slide");
+
+                // Ticker bar (calculate smooth constant speed ~90px/sec regardless of message length)
+                if (currentSettings.showTicker && currentSettings.tickerText) {
+                    const prevText = tickerContent.textContent;
+                    tickerContent.textContent = currentSettings.tickerText;
+                    tickerBar.style.display = "flex";
+                    document.documentElement.style.setProperty("--ticker-height", "58px");
+                    if (prevText !== currentSettings.tickerText || !tickerContent.dataset.sized) {
+                        tickerContent.dataset.sized = "1";
+                        const distancePx = window.innerWidth + tickerContent.offsetWidth;
+                        const durationSec = Math.max(12, Math.min(90, distancePx / 90));
+                        tickerContent.style.animation = "none";
+                        void tickerContent.offsetWidth;
+                        tickerContent.style.animation = "tickerScroll " + durationSec.toFixed(1) + "s linear infinite";
+                    }
+                } else {
+                    tickerBar.style.display = "none";
+                    document.documentElement.style.setProperty("--ticker-height", "0px");
+                }
+
+                // Corner clock (only shown when slides are active)
+                cornerClock.className = "pos-" + (currentSettings.clockPosition || "TopRight");
+                cornerClock.style.display = (currentSettings.showClock && slidesData.length > 0) ? "block" : "none";
+
+                // Progress bar
+                progressTrack.style.display = (currentSettings.showProgressBar && slidesData.length > 0) ? "block" : "none";
+
+                // Sync standby text
+                const st = document.getElementById("standby-title");
+                const ss = document.getElementById("standby-subtitle");
+                if (st) st.textContent = currentSettings.boardTitle || "";
+                if (ss) ss.textContent = currentSettings.standbySubtitle || "";
+            }
+
+            function clearTimers() {
+                if (slideTimer) { clearTimeout(slideTimer); slideTimer = null; }
+                if (photoTimer) { clearTimeout(photoTimer); photoTimer = null; }
+            }
+
+            function startProgressBar(durationMs) {
+                if (!currentSettings.showProgressBar || slidesData.length === 0) return;
+                progressFill.style.transition = "none";
+                progressFill.style.transform = "scaleX(0)";
+                void progressFill.offsetWidth; // trigger reflow once per slide
+                progressFill.style.transition = "transform " + durationMs + "ms linear";
+                progressFill.style.transform = "scaleX(1)";
+            }
+
+            function renderStandby() {
+                clearTimers();
+                stage.innerHTML = "";
+                const box = document.createElement("div");
+                box.className = "standby";
+
+                if (currentSettings.standbyLogoUrl) {
+                    const img = document.createElement("img");
+                    img.src = currentSettings.standbyLogoUrl;
+                    img.alt = currentSettings.boardTitle || "Logo";
+                    box.appendChild(img);
+                }
+
+                const h1 = document.createElement("h1");
+                h1.className = "standby-title";
+                h1.id = "standby-title";
+                h1.textContent = currentSettings.boardTitle || "Club Message Board";
+                box.appendChild(h1);
+
+                const sub = document.createElement("div");
+                sub.className = "standby-subtitle";
+                sub.id = "standby-subtitle";
+                sub.textContent = currentSettings.standbySubtitle || "";
+                box.appendChild(sub);
+
+                const clk = document.createElement("div");
+                clk.className = "standby-clock";
+                clk.id = "standby-clock";
+                clk.textContent = formatNow(currentSettings.clockFormat);
+                box.appendChild(clk);
+
+                stage.appendChild(box);
+                applyChromeSettings();
+            }
+
+            function shouldShowBoardTitle() {
+                if (currentSettings.showBoardTitleOnSlides === false || currentSettings.ShowBoardTitleOnSlides === false) {
+                    return false;
+                }
+                return !!currentSettings.boardTitle;
+            }
+
+            function buildSlideElement(slide) {
+                const el = document.createElement("div");
+                el.className = "slide " + themeClass(slide.theme || currentSettings.defaultTheme);
+                const useZoom = currentSettings.transitionStyle === "Zoom";
+                if (useZoom) el.classList.add("photo-zoom");
+
+                if (slide.slideType === "FullPhoto" && slide.imageUrl) {
+                    const bg = document.createElement("img");
+                    bg.className = "photo-blur-bg";
+                    bg.src = slide.imageUrl;
+                    bg.alt = "";
+                    el.appendChild(bg);
+
+                    const fg = document.createElement("img");
+                    fg.className = "photo-fg";
+                    fg.src = slide.imageUrl;
+                    fg.alt = slide.title || "";
+                    el.appendChild(fg);
+
+                    if (slide.title) {
+                        const cap = document.createElement("div");
+                        cap.className = "photo-caption";
+                        cap.textContent = slide.title;
+                        el.appendChild(cap);
+                    }
+                    return el;
+                }
+
+                if (slide.slideType === "PhotoSlideshow" && Array.isArray(slide.galleryUrls) && slide.galleryUrls.length > 0) {
+                    const bg = document.createElement("img");
+                    bg.className = "photo-blur-bg";
+                    bg.src = slide.galleryUrls[0];
+                    bg.alt = "";
+                    bg.dataset.role = "gallery-bg";
+                    el.appendChild(bg);
+
+                    const fg = document.createElement("img");
+                    fg.className = "photo-fg";
+                    fg.src = slide.galleryUrls[0];
+                    fg.alt = slide.title || "";
+                    fg.dataset.role = "gallery-fg";
+                    el.appendChild(fg);
+
+                    if (slide.title) {
+                        const cap = document.createElement("div");
+                        cap.className = "photo-caption";
+                        cap.textContent = slide.title;
+                        el.appendChild(cap);
+                    }
+
+                    if (slide.galleryUrls.length > 1) {
+                        const dots = document.createElement("div");
+                        dots.className = "photo-dots";
+                        slide.galleryUrls.forEach((_, idx) => {
+                            const d = document.createElement("div");
+                            d.className = "photo-dot" + (idx === 0 ? " active" : "");
+                            dots.appendChild(d);
+                        });
+                        el.appendChild(dots);
+                    }
+                    return el;
+                }
+
+                if (slide.slideType === "ImageWithText" && slide.imageUrl) {
+                    if (slide.imageLayout === "Overlay") {
+                        const bg = document.createElement("img");
+                        bg.className = "slide-overlay-bg";
+                        bg.src = slide.imageUrl;
+                        bg.alt = "";
+                        el.appendChild(bg);
+
+                        const scrim = document.createElement("div");
+                        scrim.className = "slide-overlay-scrim";
+                        el.appendChild(scrim);
+
+                        const content = document.createElement("div");
+                        content.className = "slide-overlay-content";
+
+                        if (shouldShowBoardTitle()) {
+                            const eb = document.createElement("div");
+                            eb.className = "slide-eyebrow";
+                            eb.textContent = currentSettings.boardTitle;
+                            content.appendChild(eb);
+                        }
+
+                        const h = document.createElement("h1");
+                        h.className = "slide-title";
+                        h.textContent = slide.title || "";
+                        content.appendChild(h);
+
+                        if (slide.body) {
+                            const b = document.createElement("div");
+                            b.className = "slide-body";
+                            b.textContent = slide.body;
+                            content.appendChild(b);
+                        }
+                        el.appendChild(content);
+                        return el;
+                    }
+
+                    // Split layout
+                    const wrap = document.createElement("div");
+                    wrap.className = "slide-split";
+
+                    const left = document.createElement("div");
+                    left.className = "slide-split-text";
+
+                    if (shouldShowBoardTitle()) {
+                        const eb = document.createElement("div");
+                        eb.className = "slide-eyebrow";
+                        eb.textContent = currentSettings.boardTitle;
+                        left.appendChild(eb);
+                    }
+
+                    const h = document.createElement("h1");
+                    h.className = "slide-title";
+                    h.textContent = slide.title || "";
+                    left.appendChild(h);
+
+                    if (slide.body) {
+                        const b = document.createElement("div");
+                        b.className = "slide-body";
+                        b.textContent = slide.body;
+                        left.appendChild(b);
+                    }
+
+                    const right = document.createElement("div");
+                    right.className = "slide-split-media";
+                    const img = document.createElement("img");
+                    img.src = slide.imageUrl;
+                    img.alt = slide.title || "";
+                    right.appendChild(img);
+
+                    wrap.appendChild(left);
+                    wrap.appendChild(right);
+                    el.appendChild(wrap);
+                    return el;
+                }
+
+                // Standard Message slide
+                const card = document.createElement("div");
+                card.className = "slide-message-card";
+
+                if (shouldShowBoardTitle()) {
+                    const eb = document.createElement("div");
+                    eb.className = "slide-eyebrow";
+                    eb.textContent = currentSettings.boardTitle;
+                    card.appendChild(eb);
+                }
+
+                const h = document.createElement("h1");
+                h.className = "slide-title";
+                h.textContent = slide.title || "";
+                card.appendChild(h);
+
+                if (slide.body) {
+                    const b = document.createElement("div");
+                    b.className = "slide-body";
+                    b.textContent = slide.body;
+                    card.appendChild(b);
+                }
+
+                el.appendChild(card);
+                return el;
+            }
+
+            function rebuildDeck() {
+                clearTimers();
+                if (!slidesData || slidesData.length === 0) {
+                    renderStandby();
+                    return;
+                }
+
+                stage.innerHTML = "";
+                slidesData.forEach(slide => {
+                    stage.appendChild(buildSlideElement(slide));
+                });
+
+                currentSlideIndex = 0;
+                applyChromeSettings();
+                showSlide(0);
+            }
+
+            function showSlide(index) {
+                clearTimers();
+                const allEls = stage.querySelectorAll(".slide");
+                if (allEls.length === 0) return;
+
+                currentSlideIndex = index % allEls.length;
+                allEls.forEach((el, i) => el.classList.toggle("active", i === currentSlideIndex));
+
+                const slide = slidesData[currentSlideIndex];
+                const activeEl = allEls[currentSlideIndex];
+
+                // If PhotoSlideshow with multiple images, cycle photos before advancing to next slide
+                if (slide.slideType === "PhotoSlideshow" && Array.isArray(slide.galleryUrls) && slide.galleryUrls.length > 0) {
+                    const photoMs = Math.max(2, slide.slideDurationSeconds || 5) * 1000;
+                    const totalMs = photoMs * slide.galleryUrls.length;
+                    currentPhotoIndex = 0;
+                    startProgressBar(totalMs);
+
+                    const cyclePhoto = () => {
+                        const fg = activeEl.querySelector('[data-role="gallery-fg"]');
+                        const bg = activeEl.querySelector('[data-role="gallery-bg"]');
+                        const dots = activeEl.querySelectorAll(".photo-dot");
+                        const url = slide.galleryUrls[currentPhotoIndex];
+                        if (fg) fg.src = url;
+                        if (bg) bg.src = url;
+                        dots.forEach((d, i) => d.classList.toggle("active", i === currentPhotoIndex));
+
+                        currentPhotoIndex++;
+                        if (currentPhotoIndex < slide.galleryUrls.length) {
+                            photoTimer = setTimeout(cyclePhoto, photoMs);
+                        } else {
+                            slideTimer = setTimeout(() => showSlide(currentSlideIndex + 1), photoMs);
+                        }
+                    };
+                    cyclePhoto();
+                    return;
+                }
+
+                const durationMs = Math.max(3, slide.durationSeconds || 12) * 1000;
+                startProgressBar(durationMs);
+                slideTimer = setTimeout(() => showSlide(currentSlideIndex + 1), durationMs);
+            }
+
+            async function pollBoard() {
+                try {
+                    const res = await fetch("/api/board", {
+                        method: "GET",
+                        headers: { "X-Display-Token": deviceToken },
+                        cache: "no-store"
+                    });
+
+                    if (!res.ok) {
+                        // Do not blank the screen on transient server restarts/502s.
+                        // Keep playing the last successfully loaded slides and retry next poll.
+                        return;
+                    }
+
+                    const data = await res.json();
+                    if (!data || !data.versionHash) return;
+
+                    if (data.settings && data.settings.pollIntervalSeconds >= 10) {
+                        const newPollMs = data.settings.pollIntervalSeconds * 1000;
+                        if (newPollMs !== pollIntervalMs) {
+                            pollIntervalMs = newPollMs;
+                            restartPollTimer();
+                        }
+                    }
+
+                    if (data.versionHash !== currentVersionHash) {
+                        currentVersionHash = data.versionHash;
+                        if (data.settings) currentSettings = data.settings;
+                        slidesData = Array.isArray(data.messages) ? data.messages : [];
+                        rebuildDeck();
+                    }
+                } catch (_err) {
+                    // Offline / Wi-Fi drop: silently keep cycling cached slides and retry next tick.
+                }
+            }
+
+            function restartPollTimer() {
+                if (pollTimer) clearInterval(pollTimer);
+                pollTimer = setInterval(pollBoard, pollIntervalMs);
+            }
+
+            pollBoard();
+            restartPollTimer();
+        })();
+    </script>
+</body>
+</html>

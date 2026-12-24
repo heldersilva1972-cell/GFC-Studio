@@ -12,6 +12,7 @@ using GFC.BlazorServer.Services.Controllers;
 using GFC.BlazorServer.Services.Diagnostics;
 using GFC.BlazorServer.Services.DataProtection;
 using GFC.BlazorServer.Services.Operations;
+using GFC.BlazorServer.Services.Signage;
 using GFC.BlazorServer.Data.Repositories;
 using GFC.BlazorServer.Repositories;
 using GFC.Data;
@@ -235,6 +236,10 @@ public class Program
         builder.Services.AddScoped<GFC.BlazorServer.Services.CalendarSettingsService>();
         builder.Services.AddScoped<GFC.BlazorServer.Services.MemberPricingStrategy>();
 
+        // Digital Signage / TV Message Board
+        builder.Services.Configure<SignageOptions>(builder.Configuration.GetSection(SignageOptions.SectionName));
+        builder.Services.AddScoped<ISignageService, SignageService>();
+
         // Authentication services
         builder.Services.AddScoped<IAuthenticationService, AuthenticationService>();
         builder.Services.AddScoped<IUserSessionService, UserSessionService>();
@@ -426,7 +431,12 @@ builder.Services.AddScoped<ISecurityNotificationService, SecurityNotificationSer
         builder.Services.AddHostedService<ControllerStatusMonitorService>();
 
         var app = builder.Build();
-        
+
+        // [SIGNAGE SECURITY] Run BEFORE UseForwardedHeaders() and UseStaticFiles() so
+        // /display, /api/board, and /signage-uploads are checked before headers are rewritten
+        // or static files are served.
+        app.UseMiddleware<SignageNetworkGuardMiddleware>();
+
         // [HTTPS FIX] Use Forwarded Headers MUST be before HSTS/HttpsRedirection
         app.UseForwardedHeaders();
 

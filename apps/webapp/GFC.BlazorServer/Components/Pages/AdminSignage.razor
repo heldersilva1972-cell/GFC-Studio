@@ -1,0 +1,1485 @@
+@page "/admin/signage"
+@attribute [Authorize]
+@implements IDisposable
+@using System.Text.Json
+@using GFC.BlazorServer.Data.Entities
+@using GFC.BlazorServer.Services.Signage
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.Extensions.Options
+@inject ISignageService SignageService
+@inject IOptionsMonitor<SignageOptions> SignageOptionsMonitor
+@inject IJSRuntime JS
+
+<PageTitle>TV Message Board</PageTitle>
+
+<div class="container-fluid py-3 signage-admin">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h3 class="mb-0"><i class="bi bi-tv-fill me-2 text-warning"></i>TV Message Board</h3>
+            <small class="text-muted">
+                @(_activeTab == "messages"
+                    ? "Create, edit, preview, and organize messages and photo slideshows."
+                    : "Manage TV devices, display settings, and setup instructions.")
+            </small>
+        </div>
+        <div class="d-flex gap-2">
+            @if (_activeTab == "messages")
+            {
+                <button class="btn btn-outline-light btn-sm bg-dark" @onclick="OpenFullPreview">
+                    <i class="bi bi-play-circle me-1"></i> Preview Full Slideshow
+                </button>
+                <button class="btn btn-outline-primary btn-sm" @onclick='() => SwitchTabAsync("devices")'>
+                    <i class="bi bi-gear-fill me-1"></i> Settings &amp; TVs
+                </button>
+            }
+            else
+            {
+                <button class="btn btn-primary btn-sm" @onclick='() => _activeTab = "messages"'>
+                    <i class="bi bi-arrow-left me-1"></i> Back to Messages
+                </button>
+            }
+            <button class="btn btn-outline-secondary btn-sm" @onclick="ReloadAllAsync" disabled="@_isLoading">
+                <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+            </button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(_toastMessage))
+    {
+        <div class="alert @(_toastIsError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2" role="alert">
+            @_toastMessage
+            <button type="button" class="btn-close" @onclick="() => _toastMessage = null"></button>
+        </div>
+    }
+
+    @if (_activeTab != "messages")
+    {
+        <ul class="nav nav-tabs mb-3">
+            <li class="nav-item">
+                <button class="nav-link @(_activeTab == "devices" ? "active" : "")" @onclick='() => SwitchTabAsync("devices")'>
+                    <i class="bi bi-display me-1"></i> TVs
+                    <span class="badge bg-secondary ms-1">@_devices.Count</span>
+                </button>
+            </li>
+            <li class="nav-item">
+                <button class="nav-link @(_activeTab == "settings" ? "active" : "")" @onclick='() => _activeTab = "settings"'>
+                    <i class="bi bi-gear me-1"></i> Display Settings
+                </button>
+            </li>
+            <li class="nav-item">
+                <button class="nav-link @(_activeTab == "help" ? "active" : "")" @onclick='() => _activeTab = "help"'>
+                    <i class="bi bi-question-circle me-1"></i> Setup &amp; Help
+                </button>
+            </li>
+        </ul>
+    }
+
+    @if (_isLoading)
+    {
+        <div class="text-center py-5 text-muted">
+            <div class="spinner-border spinner-border-sm me-2"></div> Loading TV Message Board...
+        </div>
+    }
+    else if (_activeTab == "messages")
+    {
+        <!-- Row 1: Editor & Live Preview Side by Side (no scrolling needed) -->
+        <div class="row g-3 align-items-start mb-3">
+            <!-- Slide Editor -->
+            <div class="col-lg-6">
+                <div class="card shadow-sm @(_editing.Id > 0 ? "border-warning border-2" : "")">
+                    <div class="card-header py-2 d-flex justify-content-between align-items-center @(_editing.Id > 0 ? "bg-warning bg-opacity-25" : "")">
+                        <div class="d-flex align-items-center gap-2 text-truncate">
+                            @if (_editing.Id > 0)
+                            {
+                                <span class="badge bg-warning text-dark"><i class="bi bi-pencil-fill me-1"></i>EDITING</span>
+                                <strong class="text-truncate">Slide: @_editing.Title</strong>
+                            }
+                            else
+                            {
+                                <span class="badge bg-primary"><i class="bi bi-plus-circle me-1"></i>NEW</span>
+                                <strong>Create New Slide</strong>
+                            }
+                        </div>
+                        <div class="d-flex align-items-center gap-3 flex-shrink-0">
+                            @if (_editing.Id > 0)
+                            {
+                                <button type="button" class="btn btn-outline-dark btn-sm py-0 px-2" @onclick="StartNewMessage">
+                                    <i class="bi bi-x-lg me-1"></i> Cancel Edit
+                                </button>
+                            }
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="msgActive" @bind="_editing.IsActive" />
+                                <label class="form-check-label small fw-semibold" for="msgActive">Active</label>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card-body py-3">
+                        @if (_editing.Id > 0)
+                        {
+                            <div class="alert alert-warning py-1 px-2 mb-2 small d-flex justify-content-between align-items-center">
+                                <span><i class="bi bi-exclamation-triangle-fill me-1"></i> Editing an existing slide — saving will overwrite it.</span>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-dark fw-semibold text-decoration-underline" @onclick="StartNewMessage">Create new instead</button>
+                            </div>
+                        }
+                        <div class="row g-2">
+                            <div class="col-sm-6">
+                                <label class="form-label small fw-semibold mb-1">Slide Type</label>
+                                <select class="form-select form-select-sm" @bind="_editing.SlideType">
+                                    <option value="Message">Message Slide (Text)</option>
+                                    <option value="ImageWithText">Photo + Message</option>
+                                    <option value="FullPhoto">Full-Screen Photo</option>
+                                    <option value="PhotoSlideshow">Photo Slideshow (Multiple Photos)</option>
+                                </select>
+                            </div>
+                            <div class="col-sm-3">
+                                <label class="form-label small fw-semibold mb-1">Theme</label>
+                                <select class="form-select form-select-sm" @bind="_editing.Theme">
+                                    <option value="Default">Default</option>
+                                    <option value="Midnight">Midnight Blue</option>
+                                    <option value="Gold">Slate Amber</option>
+                                    <option value="Emerald">Ocean Teal</option>
+                                    <option value="Crimson">Deep Indigo</option>
+                                </select>
+                            </div>
+                            <div class="col-sm-3">
+                                @if (_editing.SlideType == "PhotoSlideshow")
+                                {
+                                    <label class="form-label small fw-semibold mb-1">Sec / Photo</label>
+                                    <input type="number" class="form-control form-control-sm no-spin" min="2" max="120" @bind="_editing.SlideDurationSeconds" />
+                                }
+                                else
+                                {
+                                    <label class="form-label small fw-semibold mb-1">Duration (sec)</label>
+                                    <input type="number" class="form-control form-control-sm no-spin" min="3" max="300" @bind="_editing.DurationSeconds" />
+                                }
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label small fw-semibold mb-1">
+                                    @(_editing.SlideType is "FullPhoto" or "PhotoSlideshow" ? "Title / Caption" : "Headline / Title")
+                                </label>
+                                <input type="text" class="form-control form-control-sm" maxlength="200" placeholder="e.g., Friday Night Bingo Starts at 7 PM" @bind="_editing.Title" @bind:event="oninput" />
+                            </div>
+
+                            @if (_editing.SlideType is "Message" or "ImageWithText")
+                            {
+                                <div class="col-12">
+                                    <label class="form-label small fw-semibold mb-1">Message Body</label>
+                                    <textarea class="form-control form-control-sm" rows="3" placeholder="Add details, times, prices, or reminders..." @bind="_editing.Body" @bind:event="oninput"></textarea>
+                                </div>
+                            }
+
+                            @if (_editing.SlideType == "ImageWithText")
+                            {
+                                <div class="col-sm-4">
+                                    <label class="form-label small fw-semibold mb-1">Photo Layout</label>
+                                    <select class="form-select form-select-sm" @bind="_editing.ImageLayout">
+                                        <option value="Split">Split (Side by Side)</option>
+                                        <option value="Overlay">Full Overlay</option>
+                                    </select>
+                                </div>
+                            }
+
+                            @if (_editing.SlideType is "ImageWithText" or "FullPhoto")
+                            {
+                                <div class="@(_editing.SlideType == "ImageWithText" ? "col-sm-8" : "col-12")">
+                                    <label class="form-label small fw-semibold mb-1">Upload Image</label>
+                                    <InputFile class="form-control form-control-sm" OnChange="OnSingleImageSelected" accept=".jpg,.jpeg,.png,.webp,.gif" />
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label small fw-semibold mb-1">Or Image URL</label>
+                                    <input type="text" class="form-control form-control-sm" placeholder="/signage-uploads/... or https://..." @bind="_editing.ImageUrl" />
+                                </div>
+                            }
+
+                            @if (_editing.SlideType == "PhotoSlideshow")
+                            {
+                                <div class="col-12">
+                                    <label class="form-label small fw-semibold mb-1">Upload Multiple Photos for Slideshow</label>
+                                    <InputFile class="form-control form-control-sm" OnChange="OnGalleryImagesSelected" multiple accept=".jpg,.jpeg,.png,.webp,.gif" />
+                                    <small class="text-muted">Max 10 MB per photo (JPG, PNG, WebP, GIF).</small>
+                                </div>
+                                @if (_editingGallery.Count > 0)
+                                {
+                                    <div class="col-12">
+                                        <div class="d-flex flex-wrap gap-2">
+                                            @for (int g = 0; g < _editingGallery.Count; g++)
+                                            {
+                                                var gUrl = _editingGallery[g];
+                                                var gIdx = g;
+                                                <div class="position-relative border rounded overflow-hidden" style="width:92px;height:56px;background:#0b1120;">
+                                                    <img src="@gUrl" alt="Slideshow photo" style="width:100%;height:100%;object-fit:cover;" />
+                                                    <button type="button" class="btn btn-danger btn-sm position-absolute top-0 end-0 py-0 px-1"
+                                                            style="font-size:0.65rem;" @onclick="() => RemoveGalleryPhoto(gIdx)">
+                                                        ×
+                                                    </button>
+                                                </div>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            }
+
+                            <div class="col-sm-6">
+                                <label class="form-label small fw-semibold mb-1">Start Date (optional)</label>
+                                <input type="datetime-local" class="form-control form-control-sm" value="@FormatForDateTimeInput(_editing.StartDate)"
+                                       @onchange="e => _editing.StartDate = ParseDateTimeInput(e.Value?.ToString())" />
+                            </div>
+                            <div class="col-sm-6">
+                                <label class="form-label small fw-semibold mb-1">End / Expire Date (optional)</label>
+                                <input type="datetime-local" class="form-control form-control-sm" value="@FormatForDateTimeInput(_editing.EndDate)"
+                                       @onchange="e => _editing.EndDate = ParseDateTimeInput(e.Value?.ToString())" />
+                            </div>
+
+                            <div class="col-12 d-flex justify-content-end gap-2 pt-1">
+                                <button class="btn btn-outline-secondary btn-sm" @onclick="StartNewMessage">
+                                    @(_editing.Id == 0 ? "Clear" : "Cancel Editing")
+                                </button>
+                                <button class="btn @(_editing.Id == 0 ? "btn-success" : "btn-warning text-dark fw-semibold") btn-sm px-3" @onclick="SaveMessageAsync" disabled="@_isBusy">
+                                    <i class="bi @(_editing.Id == 0 ? "bi-plus-lg" : "bi-check-lg") me-1"></i> @(_editing.Id == 0 ? "Add Slide" : "Save Changes")
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Live 16:9 TV Preview (Sticky right beside the editor) -->
+            <div class="col-lg-6" style="position: sticky; top: 1rem;">
+                <div class="card shadow-sm">
+                    <div class="card-header py-2 d-flex justify-content-between align-items-center">
+                        <strong><i class="bi bi-aspect-ratio me-1"></i> Live 16:9 TV Preview</strong>
+                        <small class="text-muted">Updates as you type</small>
+                    </div>
+                    <div class="card-body p-2 bg-dark rounded-bottom">
+                        <div class="tv-preview @GetThemeClass(_editing.Theme)">
+                            @RenderSlidePreview(_editing, _editingGallery, 0)
+                            @if (_settings.ShowClock)
+                            {
+                                <div class="tv-preview-clock pos-@_settings.ClockPosition">
+                                    @DateTime.Now.ToString(_settings.ClockFormat == "24h" ? "HH:mm" : "h:mm tt")
+                                </div>
+                            }
+                            @if (_settings.ShowTicker && !string.IsNullOrWhiteSpace(_settings.TickerText))
+                            {
+                                <div class="tv-preview-ticker">
+                                    <span>@_settings.TickerText</span>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Row 2: Full-Width Slide Rotation Order (Top-to-Bottom List) -->
+        <div class="card shadow-sm">
+            <div class="card-header py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                    <strong><i class="bi bi-list-ol me-1"></i> Slide Rotation Order (@_messages.Count)</strong>
+                    <small class="text-muted ms-2">Slides play from <strong>top to bottom</strong> and repeat. Use the Up / Down arrows to change the order.</small>
+                </div>
+                <button class="btn btn-primary btn-sm" @onclick="StartNewMessage">
+                    <i class="bi bi-plus-lg me-1"></i> New Slide
+                </button>
+            </div>
+            <div class="card-body p-0">
+                @if (_messages.Count == 0)
+                {
+                    <div class="py-4 text-center text-muted small">
+                        <i class="bi bi-easel me-1"></i>
+                        No slides yet — fill in the form above and click <strong>Add Slide</strong> to build your rotation.
+                    </div>
+                }
+                else
+                {
+                    <div class="table-responsive" style="max-height: 290px; overflow-y: auto;">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light small text-uppercase" style="position: sticky; top: 0; z-index: 2;">
+                                <tr>
+                                    <th style="width: 120px;">Order</th>
+                                    <th>Slide</th>
+                                    <th style="width: 120px;">Type</th>
+                                    <th style="width: 100px;">Status</th>
+                                    <th style="width: 110px;">Duration</th>
+                                    <th style="width: 170px;">Schedule</th>
+                                    <th class="text-end" style="width: 210px;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (int i = 0; i < _messages.Count; i++)
+                                {
+                                    var m = _messages[i];
+                                    var isSelected = _editing.Id == m.Id && m.Id > 0;
+                                    var isLive = IsCurrentlyLive(m);
+                                    <tr class="@(isSelected ? "table-warning" : "")">
+                                        <td>
+                                            <div class="d-flex align-items-center gap-1">
+                                                <span class="badge bg-dark" style="min-width: 26px;">@(i + 1)</span>
+                                                <div class="btn-group btn-group-sm">
+                                                    <button class="btn btn-outline-secondary py-0 px-1" title="Move Up (plays earlier)" disabled="@(i == 0)" @onclick="() => MoveOrderAsync(m.Id, -1)">
+                                                        <i class="bi bi-arrow-up"></i>
+                                                    </button>
+                                                    <button class="btn btn-outline-secondary py-0 px-1" title="Move Down (plays later)" disabled="@(i == _messages.Count - 1)" @onclick="() => MoveOrderAsync(m.Id, 1)">
+                                                        <i class="bi bi-arrow-down"></i>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td style="cursor:pointer;" @onclick="() => SelectMessage(m)">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span class="fw-semibold">@m.Title</span>
+                                                @if (isSelected)
+                                                {
+                                                    <span class="badge bg-warning text-dark"><i class="bi bi-pencil-fill me-1"></i>EDITING</span>
+                                                }
+                                            </div>
+                                        </td>
+                                        <td><span class="badge bg-info text-dark">@FormatSlideType(m.SlideType)</span></td>
+                                        <td>
+                                            @if (!m.IsActive)
+                                            {
+                                                <span class="badge bg-secondary">Hidden</span>
+                                            }
+                                            else if (isLive)
+                                            {
+                                                <span class="badge bg-success">Live</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-warning text-dark">Scheduled</span>
+                                            }
+                                        </td>
+                                        <td style="width: 125px;">
+                                            @if (m.SlideType == "PhotoSlideshow")
+                                            {
+                                                var photoCount = SignageService.ParseGalleryUrls(m.GalleryJson).Count;
+                                                <div class="input-group input-group-sm" title="Seconds per photo (@photoCount photos)">
+                                                    <input type="number" class="form-control py-0 px-1 text-center no-spin" style="width:46px;"
+                                                           min="2" max="120" value="@m.SlideDurationSeconds"
+                                                           @onchange="e => UpdateSlideDurationAsync(m, e.Value?.ToString(), isSlideshow: true)" />
+                                                    <span class="input-group-text py-0 px-1 small">s/pic</span>
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <div class="input-group input-group-sm" title="Seconds this slide stays on screen">
+                                                    <input type="number" class="form-control py-0 px-1 text-center no-spin" style="width:46px;"
+                                                           min="3" max="300" value="@m.DurationSeconds"
+                                                           @onchange="e => UpdateSlideDurationAsync(m, e.Value?.ToString(), isSlideshow: false)" />
+                                                    <span class="input-group-text py-0 px-1 small">sec</span>
+                                                </div>
+                                            }
+                                        </td>
+                                        <td class="small text-muted">
+                                            @if (m.StartDate.HasValue || m.EndDate.HasValue)
+                                            {
+                                                <span>@(m.StartDate?.ToLocalTime().ToString("MMM d") ?? "Now") → @(m.EndDate?.ToLocalTime().ToString("MMM d") ?? "No end")</span>
+                                            }
+                                            else
+                                            {
+                                                <span>Always</span>
+                                            }
+                                        </td>
+                                        <td class="text-end">
+                                            <div class="btn-group btn-group-sm">
+                                                <button class="btn @(isSelected ? "btn-warning text-dark" : "btn-outline-primary")" title="Edit slide" @onclick="() => SelectMessage(m)">
+                                                    <i class="bi bi-pencil me-1"></i>Edit
+                                                </button>
+                                                <button class="btn @(m.IsActive ? "btn-outline-success" : "btn-outline-secondary")" title="@(m.IsActive ? "Hide from TV" : "Show on TV")" @onclick="() => ToggleActiveAsync(m)">
+                                                    <i class="bi @(m.IsActive ? "bi-eye-fill" : "bi-eye-slash")"></i>
+                                                </button>
+                                                <button class="btn btn-outline-danger" title="Delete slide" @onclick="() => DeleteMessageAsync(m.Id)">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+        <!-- Bottom Scrolling Ticker Bar (lives right on the Messages page) -->
+        <div class="card shadow-sm mt-3">
+            <div class="card-body py-2 px-3">
+                <div class="row g-2 align-items-center">
+                    <div class="col-auto">
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" id="showTickerMain" @bind="_settings.ShowTicker" />
+                            <label class="form-check-label small fw-semibold" for="showTickerMain">
+                                <i class="bi bi-megaphone me-1 text-primary"></i>Bottom Ticker
+                            </label>
+                        </div>
+                    </div>
+                    <div class="col">
+                        <input type="text" class="form-control form-control-sm" maxlength="1000"
+                               placeholder="Text that scrolls along the bottom of the TV (e.g., Welcome! • Kitchen closes at 9 PM • Bingo Fridays at 7 PM)"
+                               @bind="_settings.TickerText" @bind:event="oninput" />
+                    </div>
+                    <div class="col-auto">
+                        <button type="button" class="btn btn-success btn-sm px-3" @onclick="SaveSettingsAsync" disabled="@_isBusy">
+                            <i class="bi bi-check-lg me-1"></i> Save Ticker
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+    else if (_activeTab == "devices")
+    {
+        <div class="row g-3">
+            <div class="col-lg-5">
+                <div class="card shadow-sm">
+                    <div class="card-header"><strong><i class="bi bi-plus-circle me-1"></i> Add a New TV</strong></div>
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">TV Name</label>
+                            <input type="text" class="form-control" placeholder="e.g., Main Bar TV" @bind="_newDeviceName" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Location / Note (optional)</label>
+                            <input type="text" class="form-control" placeholder="e.g., Above the back bar, Samsung 55 in" @bind="_newDeviceLocation" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Server Address for Link</label>
+                            <input type="text" class="form-control" @bind="_newDeviceBaseUrl" />
+                            <small class="text-muted">Use <code>https://gfc.lovanow.com</code> for offsite TVs through Cloudflare Tunnel, or your WireGuard IP later.</small>
+                        </div>
+                        <button class="btn btn-primary w-100" @onclick="CreateDeviceAsync" disabled="@_isBusy">
+                            <i class="bi bi-key me-1"></i> Create TV &amp; Generate Secret Link
+                        </button>
+                    </div>
+                </div>
+
+                @if (_lastCreatedDevice is not null)
+                {
+                    <div class="alert alert-warning mt-3 shadow-sm">
+                        <h6 class="fw-bold mb-1"><i class="bi bi-shield-lock me-1"></i> Save This Secret Link Now!</h6>
+                        <p class="small mb-2">
+                            For security, this link for <strong>@_lastCreatedDevice.Device.DeviceName</strong> is shown <strong>only once</strong>.
+                            Bookmark it on that TV's browser.
+                        </p>
+                        <div class="input-group input-group-sm mb-2">
+                            <input type="text" class="form-control font-monospace" readonly value="@_lastCreatedDevice.BookmarkUrl" />
+                            <button class="btn btn-dark" @onclick="CopyLastCreatedUrlAsync">
+                                <i class="bi bi-clipboard me-1"></i> Copy
+                            </button>
+                        </div>
+                        <button class="btn btn-outline-dark btn-sm" @onclick="() => _lastCreatedDevice = null">Done / Hide Link</button>
+                    </div>
+                }
+            </div>
+
+            <div class="col-lg-7">
+                <div class="card shadow-sm">
+                    <div class="card-header"><strong><i class="bi bi-display me-1"></i> Registered TVs</strong></div>
+                    <div class="card-body p-0">
+                        @if (_devices.Count == 0)
+                        {
+                            <div class="p-4 text-center text-muted">No TVs registered yet. Add your first TV on the left.</div>
+                        }
+                        else
+                        {
+                            <div class="table-responsive">
+                                <table class="table table-hover align-middle mb-0">
+                                    <thead>
+                                        <tr>
+                                            <th>TV</th>
+                                            <th>Status</th>
+                                            <th>Last Seen</th>
+                                            <th class="text-end">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var d in _devices)
+                                        {
+                                            var isOnline = d.IsEnabled && d.LastSeenAt.HasValue && (DateTime.UtcNow - d.LastSeenAt.Value).TotalMinutes <= 3;
+                                            <tr>
+                                                <td>
+                                                    <strong>@d.DeviceName</strong>
+                                                    @if (!string.IsNullOrWhiteSpace(d.LocationNote))
+                                                    {
+                                                        <small class="d-block text-muted">@d.LocationNote</small>
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @if (!d.IsEnabled)
+                                                    {
+                                                        <span class="badge bg-danger">Revoked</span>
+                                                    }
+                                                    else if (isOnline)
+                                                    {
+                                                        <span class="badge bg-success">Online</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="badge bg-secondary">Offline</span>
+                                                    }
+                                                </td>
+                                                <td>
+                                                    <small>@(d.LastSeenAt.HasValue ? d.LastSeenAt.Value.ToLocalTime().ToString("g") : "Never")</small>
+                                                </td>
+                                                <td class="text-end">
+                                                    <div class="btn-group btn-group-sm">
+                                                        <button class="btn @(d.IsEnabled ? "btn-outline-warning" : "btn-outline-success")"
+                                                                @onclick="() => ToggleDeviceAsync(d)">
+                                                            @(d.IsEnabled ? "Revoke" : "Enable")
+                                                        </button>
+                                                        <button class="btn btn-outline-danger" @onclick="() => DeleteDeviceAsync(d.Id)">
+                                                            <i class="bi bi-trash"></i>
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+    else if (_activeTab == "settings")
+    {
+        <div class="card shadow-sm">
+            <div class="card-header"><strong><i class="bi bi-sliders me-1"></i> TV Board Settings</strong></div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-12"><h6 class="text-muted text-uppercase small fw-bold mb-0">Branding &amp; Standby Screen</h6></div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">Club / Board Name</label>
+                        <input type="text" class="form-control" @bind="_settings.BoardTitle" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">Standby Subtitle</label>
+                        <input type="text" class="form-control" @bind="_settings.StandbySubtitle" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">Upload Standby Logo (optional)</label>
+                        <InputFile class="form-control" OnChange="OnLogoSelected" accept=".jpg,.jpeg,.png,.webp,.gif" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">Standby Logo URL</label>
+                        <input type="text" class="form-control" placeholder="/signage-uploads/..." @bind="_settings.StandbyLogoUrl" />
+                    </div>
+
+                    <div class="col-12 pt-2"><h6 class="text-muted text-uppercase small fw-bold mb-0">Look &amp; Feel Defaults</h6></div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold">Default Theme</label>
+                        <select class="form-select" @bind="_settings.DefaultTheme">
+                            <option value="Midnight">Midnight Blue</option>
+                            <option value="Gold">Slate Amber</option>
+                            <option value="Emerald">Ocean Teal</option>
+                            <option value="Crimson">Deep Indigo</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold">Transition Style</label>
+                        <select class="form-select" @bind="_settings.TransitionStyle">
+                            <option value="Fade">Smooth Crossfade</option>
+                            <option value="Zoom">Gentle Photo Zoom</option>
+                            <option value="Slide">Slide Left/Right</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold">Default Slide Duration (sec)</label>
+                        <input type="number" class="form-control" min="3" max="300" @bind="_settings.DefaultDurationSeconds" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold">Default Photo Speed (sec)</label>
+                        <input type="number" class="form-control" min="2" max="120" @bind="_settings.DefaultPhotoSeconds" />
+                    </div>
+
+                    <div class="col-12 pt-2"><h6 class="text-muted text-uppercase small fw-bold mb-0">On-Screen Extras</h6></div>
+                    <div class="col-md-3 d-flex align-items-end">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="showClock" @bind="_settings.ShowClock" />
+                            <label class="form-check-label" for="showClock">Show Corner Clock</label>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold">Clock Format</label>
+                        <select class="form-select" @bind="_settings.ClockFormat">
+                            <option value="12h">12-hour (7:30 PM)</option>
+                            <option value="24h">24-hour (19:30)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold">Clock Corner</label>
+                        <select class="form-select" @bind="_settings.ClockPosition">
+                            <option value="TopRight">Top Right</option>
+                            <option value="TopLeft">Top Left</option>
+                            <option value="BottomRight">Bottom Right</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3 d-flex align-items-end">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="showProgress" @bind="_settings.ShowProgressBar" />
+                            <label class="form-check-label" for="showProgress">Show Progress Bar</label>
+                        </div>
+                    </div>
+
+                    <div class="col-md-3 d-flex align-items-end">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="showBoardTitleOnSlides" @bind="_settings.ShowBoardTitleOnSlides" />
+                            <label class="form-check-label" for="showBoardTitleOnSlides">Show Club Name on Slides</label>
+                        </div>
+                    </div>
+                    <div class="col-md-9 d-flex align-items-end">
+                        <small class="text-muted"><i class="bi bi-info-circle me-1"></i> The <strong>Bottom Scrolling Ticker</strong> is managed directly on the main <strong>Messages</strong> page.</small>
+                    </div>
+
+                    <div class="col-12 pt-2"><h6 class="text-muted text-uppercase small fw-bold mb-0">Auto-Refresh &amp; Which Locations Can View the TV</h6></div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold">Update Check Speed (sec)</label>
+                        <input type="number" class="form-control" min="10" max="300" @bind="_settings.PollIntervalSeconds" />
+                        <small class="text-muted">How often the TV checks for new slides. Default: 30s.</small>
+                    </div>
+                    <div class="col-md-9">
+                        <div class="border rounded p-3 bg-light">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                <div>
+                                    <label class="form-label fw-semibold mb-0">Allowed Locations (Building IPs)</label>
+                                    <div class="small text-muted">
+                                        To find a building's IP, search <strong>"what is my IP"</strong> on Google from a phone or PC on that building's Wi-Fi.
+                                    </div>
+                                </div>
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input" type="checkbox" id="allowLocalhost" @bind="_allowLocalhost" @bind:after="SyncAllowedSubnetsFromUi" />
+                                    <label class="form-check-label small fw-semibold" for="allowLocalhost">Allow testing on server PC</label>
+                                </div>
+                            </div>
+
+                            <div class="input-group mb-2">
+                                <input type="text" class="form-control" placeholder="Paste IP address here (e.g. 72.45.123.88)"
+                                       @bind="_newAllowedIp" @bind:event="oninput" />
+                                <button type="button" class="btn btn-primary" @onclick="AddAllowedIp">
+                                    <i class="bi bi-plus-lg me-1"></i> Add Location IP
+                                </button>
+                            </div>
+
+                            @if (_allowedLocationEntries.Count == 0 && !_allowLocalhost)
+                            {
+                                <div class="alert alert-warning py-2 px-3 small mb-0">
+                                    <i class="bi bi-exclamation-triangle me-1"></i>
+                                    No locations added yet. Add your TV building's IP above (or turn on <strong>Allow testing on server PC</strong>) and click <strong>Save Settings</strong>.
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="d-flex flex-wrap gap-2">
+                                    @if (_allowLocalhost)
+                                    {
+                                        <span class="badge bg-secondary py-2 px-3 fw-normal">
+                                            <i class="bi bi-pc-display me-1"></i> This Server PC (localhost)
+                                        </span>
+                                    }
+                                    @foreach (var entry in _allowedLocationEntries)
+                                    {
+                                        var displayIp = FormatFriendlyIp(entry);
+                                        var captured = entry;
+                                        <span class="badge bg-dark py-2 px-3 fw-normal d-inline-flex align-items-center gap-2">
+                                            <i class="bi bi-building"></i>
+                                            <span class="font-monospace">@displayIp</span>
+                                            <button type="button" class="btn-close btn-close-white" style="font-size:0.6rem;"
+                                                    title="Remove" @onclick="() => RemoveAllowedIp(captured)"></button>
+                                        </span>
+                                    }
+                                </div>
+                            }
+                            <div class="form-text mt-2">
+                                You don't need to type <code>/32</code> — it's added automatically. (Advanced users can still enter ranges like <code>10.8.0.0/24</code>.)
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-12 d-flex justify-content-end pt-2">
+                        <button class="btn btn-success" @onclick="SaveSettingsAsync" disabled="@_isBusy">
+                            <i class="bi bi-check-lg me-1"></i> Save Settings
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+    else if (_activeTab == "help")
+    {
+        <div class="card shadow-sm">
+            <div class="card-header"><strong><i class="bi bi-rocket-takeoff me-1"></i> Quick Start — How to Get a TV Running</strong></div>
+            <div class="card-body">
+                <div class="alert alert-info py-2 px-3 mb-4">
+                    <strong>The short version:</strong> You create messages here → you add the TV → you open one secret web link on the TV → the TV automatically plays and updates itself forever.
+                </div>
+
+                <div class="row g-3 mb-4">
+                    <div class="col-md-6">
+                        <div class="border rounded p-3 h-100">
+                            <h6 class="fw-bold"><span class="badge bg-primary me-2">Step 1</span> Create a Slide</h6>
+                            <p class="small text-muted mb-0">
+                                Go to the <strong>Messages &amp; Slideshows</strong> tab. Add a message or upload photos, then click <strong>Add Slide</strong>.
+                                Make sure the <strong>Active</strong> switch is ON. You can watch it right away using <strong>Preview Full Slideshow</strong>.
+                            </p>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="border rounded p-3 h-100">
+                            <h6 class="fw-bold"><span class="badge bg-primary me-2">Step 2</span> Allow the TV's Building</h6>
+                            <p class="small text-muted mb-0">
+                                At the building where the TV is, open Google on a phone or computer connected to that Wi-Fi and search
+                                <strong>"what is my IP"</strong>. Copy that number, go to the <strong>Settings</strong> tab here, paste it into
+                                <strong>Add Location IP</strong>, and click <strong>Save Settings</strong>.
+                            </p>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="border rounded p-3 h-100">
+                            <h6 class="fw-bold"><span class="badge bg-primary me-2">Step 3</span> Get the TV's Secret Link</h6>
+                            <p class="small text-muted mb-0">
+                                Go to the <strong>TVs</strong> tab, type a name (for example, <em>Bar TV</em>), and click
+                                <strong>Create TV &amp; Generate Secret Link</strong>. Click <strong>Copy</strong> right away — that link is only shown once.
+                            </p>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="border rounded p-3 h-100">
+                            <h6 class="fw-bold"><span class="badge bg-primary me-2">Step 4</span> Open the Link on the TV</h6>
+                            <p class="small text-muted mb-0">
+                                Open the web browser on your Smart TV (or a Fire TV / Google TV stick / mini-PC plugged into it),
+                                paste that secret link, and <strong>bookmark it</strong>. That's it! Turn off the TV's Sleep Timer and Screensaver so it stays on.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <h6 class="fw-bold mt-2">Adding More TVs</h6>
+                <p class="small text-muted">
+                    Repeat <strong>Step 3 &amp; Step 4</strong> for each TV. Every TV gets its own secret link, so if you ever unplug or replace one TV,
+                    you can click <strong>Revoke</strong> next to it without affecting any other TVs.
+                </p>
+
+                <h6 class="fw-bold mt-3">If Something Doesn't Show Up</h6>
+                <ul class="small text-muted mb-3">
+                    <li><strong>"403 Forbidden" on the TV:</strong> Double-check Step 2 — the building's internet IP isn't added yet (or your internet provider changed it).</li>
+                    <li><strong>"401 Unauthorized" on the TV:</strong> The link on the TV is wrong or that TV was revoked. Create a new link in the <strong>TVs</strong> tab.</li>
+                    <li><strong>Only the clock / club name shows:</strong> Make sure you have at least one slide turned <strong>Active</strong> in <strong>Messages &amp; Slideshows</strong> (and its start/end dates include today).</li>
+                    <li><strong>Wi-Fi blips:</strong> You don't need to do anything — the TV keeps playing its last slides and reconnects on its own.</li>
+                </ul>
+
+                <details class="border rounded p-3 bg-light">
+                    <summary class="fw-semibold small" style="cursor:pointer;">Advanced / Optional IT Notes (you can ignore this for normal setup)</summary>
+                    <ul class="small text-muted mt-2 mb-0">
+                        <li>If you want to test the TV link directly on the server computer itself, turn on <strong>Allow testing on server PC</strong> in the <strong>Settings</strong> tab.</li>
+                        <li>No Cloudflare setup is required. As an optional extra layer later, you can add a Cloudflare WAF rule blocking <code>/display</code>, <code>/api/board</code>, and <code>/signage-uploads</code> for any IP not in your building list.</li>
+                        <li>If you later move the TV onto a WireGuard VPN, set <code>"TrustCloudflareHeaders": false</code> in <code>appsettings.json</code> and enter the VPN range (e.g., <code>10.8.0.0/24</code>) in Settings.</li>
+                    </ul>
+                </details>
+            </div>
+        </div>
+    }
+</div>
+
+@if (_showFullPreview)
+{
+    <div class="modal d-block" tabindex="-1" style="background:rgba(0,0,0,0.82);" @onclick="CloseFullPreview">
+        <div class="modal-dialog modal-xl modal-dialog-centered" @onclick:stopPropagation="true">
+            <div class="modal-content bg-dark text-light border-secondary">
+                <div class="modal-header py-2 border-secondary">
+                    <h6 class="modal-title"><i class="bi bi-play-circle me-1 text-warning"></i> Full Slideshow Preview</h6>
+                    <div class="d-flex align-items-center gap-2">
+                        @if (_previewSlides.Count > 0)
+                        {
+                            <span class="badge bg-secondary">@(_previewIndex + 1) / @_previewSlides.Count</span>
+                            <button class="btn btn-sm btn-outline-light" @onclick="PrevPreviewSlide"><i class="bi bi-chevron-left"></i></button>
+                            <button class="btn btn-sm btn-outline-light" @onclick="NextPreviewSlide"><i class="bi bi-chevron-right"></i></button>
+                        }
+                        <button type="button" class="btn-close btn-close-white" @onclick="CloseFullPreview"></button>
+                    </div>
+                </div>
+                <div class="modal-body p-2">
+                    <div class="tv-preview @(_previewSlides.Count > 0 ? GetThemeClass(_previewSlides[_previewIndex].Theme) : "theme-gold")">
+                        @if (_previewSlides.Count == 0)
+                        {
+                            <div class="tv-preview-standby">
+                                @if (!string.IsNullOrWhiteSpace(_settings.StandbyLogoUrl))
+                                {
+                                    <img src="@_settings.StandbyLogoUrl" alt="Logo" style="max-height:22%;max-width:30%;object-fit:contain;margin-bottom:12px;" />
+                                }
+                                <div class="fw-bold" style="font-size:2rem;">@_settings.BoardTitle</div>
+                                <div class="text-white-50" style="font-size:1.1rem;">@_settings.StandbySubtitle</div>
+                                <div class="text-warning fw-bold mt-3" style="font-size:1.6rem;">
+                                    @DateTime.Now.ToString(_settings.ClockFormat == "24h" ? "HH:mm" : "h:mm tt")
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                            var ps = _previewSlides[_previewIndex];
+                            @RenderSlidePreview(ps, SignageService.ParseGalleryUrls(ps.GalleryJson), _previewPhotoIndex)
+                            @if (_settings.ShowClock)
+                            {
+                                <div class="tv-preview-clock pos-@_settings.ClockPosition">
+                                    @DateTime.Now.ToString(_settings.ClockFormat == "24h" ? "HH:mm" : "h:mm tt")
+                                </div>
+                            }
+                            @if (_settings.ShowTicker && !string.IsNullOrWhiteSpace(_settings.TickerText))
+                            {
+                                <div class="tv-preview-ticker"><span>@_settings.TickerText</span></div>
+                            }
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .no-spin::-webkit-outer-spin-button,
+    .no-spin::-webkit-inner-spin-button {
+        -webkit-appearance: none;
+        margin: 0;
+    }
+    .no-spin {
+        -moz-appearance: textfield;
+    }
+
+    .tv-preview {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        overflow: hidden;
+        border-radius: 10px;
+        color: #f8fafc;
+        background: #070b14;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .tv-preview.theme-midnight { --pv-accent: #38bdf8; background: radial-gradient(circle at 80% 20%, #0c2c4d 0%, #0b1328 52%, #050914 100%); }
+    .tv-preview.theme-gold { --pv-accent: #fbbf24; background: radial-gradient(circle at 20% 20%, #1e293b 0%, #0c1322 54%, #050811 100%); }
+    .tv-preview.theme-emerald { --pv-accent: #2dd4bf; background: radial-gradient(circle at 20% 80%, #0f3443 0%, #0a1826 54%, #050a12 100%); }
+    .tv-preview.theme-crimson { --pv-accent: #a78bfa; background: radial-gradient(circle at 80% 20%, #241f4d 0%, #0f1226 54%, #060812 100%); }
+
+    .tv-preview-card {
+        width: 86%;
+        padding: 6%;
+        border-radius: 14px;
+        background: rgba(15, 23, 42, 0.78);
+        border: 1px solid rgba(255,255,255,0.12);
+        border-left: 6px solid var(--pv-accent, #facc15);
+    }
+    .tv-preview-eyebrow {
+        display: inline-block;
+        padding: 2px 10px;
+        border-radius: 999px;
+        background: rgba(255,255,255,0.1);
+        color: var(--pv-accent, #facc15);
+        font-size: 0.72rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        margin-bottom: 8px;
+    }
+    .tv-preview-title { font-weight: 800; font-size: clamp(1rem, 2.2vw, 1.9rem); line-height: 1.15; }
+    .tv-preview-body { margin-top: 8px; font-size: clamp(0.75rem, 1.25vw, 1.1rem); color: #cbd5e1; white-space: pre-line; }
+    .tv-preview-split { display: grid; grid-template-columns: 1.05fr 1fr; width: 100%; height: 100%; }
+    .tv-preview-split-text { display: flex; flex-direction: column; justify-content: center; padding: 6%; }
+    .tv-preview-split-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .tv-preview-clock {
+        position: absolute;
+        z-index: 10;
+        background: rgba(5, 8, 17, 0.65);
+        border: 1px solid rgba(255,255,255,0.15);
+        padding: 3px 10px;
+        border-radius: 8px;
+        font-size: 0.8rem;
+        font-weight: 700;
+    }
+    .tv-preview-clock.pos-TopRight { top: 10px; right: 10px; }
+    .tv-preview-clock.pos-TopLeft { top: 10px; left: 10px; }
+    .tv-preview-clock.pos-BottomRight { bottom: 32px; right: 10px; }
+    .tv-preview-ticker {
+        position: absolute;
+        left: 0; right: 0; bottom: 0;
+        height: 24px;
+        background: #0b1120;
+        border-top: 2px solid var(--pv-accent, #facc15);
+        display: flex;
+        align-items: center;
+        padding: 0 12px;
+        font-size: 0.72rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        z-index: 12;
+    }
+    .tv-preview-standby {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 6%;
+        width: 100%; height: 100%;
+    }
+</style>
+
+@code {
+    private string _activeTab = "messages";
+    private bool _isLoading = true;
+    private bool _isBusy;
+    private string? _toastMessage;
+    private bool _toastIsError;
+
+    private List<SignageMessage> _messages = new();
+    private List<SignageDevice> _devices = new();
+    private SignageSettings _settings = new();
+
+    private SignageMessage _editing = new() { SlideType = "Message", Theme = "Default", ImageLayout = "Split", DurationSeconds = 12, SlideDurationSeconds = 5, IsActive = true };
+    private List<string> _editingGallery = new();
+
+    private string _newDeviceName = "";
+    private string _newDeviceLocation = "";
+    private string _newDeviceBaseUrl = "https://gfc.lovanow.com";
+    private CreatedSignageDeviceResult? _lastCreatedDevice;
+
+    // Friendly IP allowlist UI state
+    private bool _allowLocalhost = true;
+    private string _newAllowedIp = "";
+    private List<string> _allowedLocationEntries = new();
+
+    // Full slideshow preview state
+    private bool _showFullPreview;
+    private List<SignageMessage> _previewSlides = new();
+    private int _previewIndex;
+    private int _previewPhotoIndex;
+    private System.Threading.Timer? _previewTimer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _newDeviceBaseUrl = SignageOptionsMonitor.CurrentValue.DisplayBaseUrl;
+        await ReloadAllAsync();
+    }
+
+    private async Task SwitchTabAsync(string tab)
+    {
+        _activeTab = tab;
+        if (tab == "devices")
+        {
+            try
+            {
+                _devices = await SignageService.GetAllDevicesAsync();
+            }
+            catch { }
+        }
+    }
+
+    private async Task ReloadAllAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            _messages = await SignageService.GetAllMessagesAsync();
+            _devices = await SignageService.GetAllDevicesAsync();
+            _settings = await SignageService.GetSettingsAsync();
+            LoadAllowedSubnetsIntoUi();
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Could not load signage data (did you run ManualMigration_AddSignageTables.sql?): {ex.Message}", true);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void StartNewMessage()
+    {
+        _editing = new SignageMessage
+        {
+            SlideType = "Message",
+            Theme = "Default",
+            ImageLayout = "Split",
+            DurationSeconds = _settings.DefaultDurationSeconds > 0 ? _settings.DefaultDurationSeconds : 12,
+            SlideDurationSeconds = _settings.DefaultPhotoSeconds > 0 ? _settings.DefaultPhotoSeconds : 5,
+            IsActive = true
+        };
+        _editingGallery = new();
+    }
+
+    private void SelectMessage(SignageMessage m)
+    {
+        _editing = new SignageMessage
+        {
+            Id = m.Id,
+            Title = m.Title,
+            Body = m.Body,
+            ImageUrl = m.ImageUrl,
+            SlideType = m.SlideType,
+            Theme = m.Theme,
+            ImageLayout = m.ImageLayout,
+            GalleryJson = m.GalleryJson,
+            SlideDurationSeconds = m.SlideDurationSeconds,
+            DisplayOrder = m.DisplayOrder,
+            DurationSeconds = m.DurationSeconds,
+            StartDate = m.StartDate,
+            EndDate = m.EndDate,
+            IsActive = m.IsActive
+        };
+        _editingGallery = SignageService.ParseGalleryUrls(m.GalleryJson);
+    }
+
+    private async Task SaveMessageAsync()
+    {
+        _isBusy = true;
+        try
+        {
+            _editing.GalleryJson = _editingGallery.Count > 0 ? JsonSerializer.Serialize(_editingGallery) : null;
+            await SignageService.SaveMessageAsync(_editing);
+            _messages = await SignageService.GetAllMessagesAsync();
+            ShowToast("Slide saved.", false);
+            StartNewMessage();
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message, true);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task DeleteMessageAsync(int id)
+    {
+        await SignageService.DeleteMessageAsync(id);
+        _messages = await SignageService.GetAllMessagesAsync();
+        if (_editing.Id == id) StartNewMessage();
+        ShowToast("Slide deleted.", false);
+    }
+
+    private async Task ToggleActiveAsync(SignageMessage m)
+    {
+        await SignageService.ToggleMessageActiveAsync(m.Id, !m.IsActive);
+        _messages = await SignageService.GetAllMessagesAsync();
+    }
+
+    private async Task MoveOrderAsync(int id, int direction)
+    {
+        await SignageService.MoveMessageOrderAsync(id, direction);
+        _messages = await SignageService.GetAllMessagesAsync();
+    }
+
+    private async Task UpdateSlideDurationAsync(SignageMessage m, string? rawValue, bool isSlideshow)
+    {
+        if (!int.TryParse(rawValue, out var seconds)) return;
+        if (isSlideshow)
+        {
+            m.SlideDurationSeconds = Math.Clamp(seconds, 2, 120);
+        }
+        else
+        {
+            m.DurationSeconds = Math.Clamp(seconds, 3, 300);
+        }
+        await SignageService.SaveMessageAsync(m);
+        if (_editing.Id == m.Id)
+        {
+            _editing.DurationSeconds = m.DurationSeconds;
+            _editing.SlideDurationSeconds = m.SlideDurationSeconds;
+        }
+        _messages = await SignageService.GetAllMessagesAsync();
+        ShowToast($"Updated duration for \"{m.Title}\".", false);
+    }
+
+    private async Task OnSingleImageSelected(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            var file = e.File;
+            await using var stream = file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024);
+            _editing.ImageUrl = await SignageService.SaveUploadedImageAsync(stream, file.Name, file.Size);
+            ShowToast("Image uploaded.", false);
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Upload failed: {ex.Message}", true);
+        }
+    }
+
+    private async Task OnGalleryImagesSelected(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            int added = 0;
+            foreach (var file in e.GetMultipleFiles(20))
+            {
+                await using var stream = file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024);
+                var url = await SignageService.SaveUploadedImageAsync(stream, file.Name, file.Size);
+                _editingGallery.Add(url);
+                added++;
+            }
+            ShowToast($"Uploaded {added} slideshow photo(s).", false);
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Upload failed: {ex.Message}", true);
+        }
+    }
+
+    private void RemoveGalleryPhoto(int index)
+    {
+        if (index >= 0 && index < _editingGallery.Count)
+            _editingGallery.RemoveAt(index);
+    }
+
+    private async Task OnLogoSelected(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            var file = e.File;
+            await using var stream = file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024);
+            _settings.StandbyLogoUrl = await SignageService.SaveUploadedImageAsync(stream, file.Name, file.Size);
+            ShowToast("Logo uploaded. Click Save Settings to apply.", false);
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Logo upload failed: {ex.Message}", true);
+        }
+    }
+
+    private async Task CreateDeviceAsync()
+    {
+        _isBusy = true;
+        try
+        {
+            _lastCreatedDevice = await SignageService.CreateDeviceAsync(_newDeviceName, _newDeviceLocation, _newDeviceBaseUrl);
+            _devices = await SignageService.GetAllDevicesAsync();
+            _newDeviceName = "";
+            _newDeviceLocation = "";
+            ShowToast("TV created! Copy its secret link now — it is shown only once.", false);
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message, true);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task ToggleDeviceAsync(SignageDevice d)
+    {
+        await SignageService.ToggleDeviceEnabledAsync(d.Id, !d.IsEnabled);
+        _devices = await SignageService.GetAllDevicesAsync();
+    }
+
+    private async Task DeleteDeviceAsync(int id)
+    {
+        await SignageService.DeleteDeviceAsync(id);
+        _devices = await SignageService.GetAllDevicesAsync();
+        ShowToast("TV removed.", false);
+    }
+
+    private async Task CopyLastCreatedUrlAsync()
+    {
+        if (_lastCreatedDevice is null) return;
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", _lastCreatedDevice.BookmarkUrl);
+        ShowToast("Secret link copied to clipboard.", false);
+    }
+
+    private async Task SaveSettingsAsync()
+    {
+        _isBusy = true;
+        try
+        {
+            SyncAllowedSubnetsFromUi();
+            _settings = await SignageService.SaveSettingsAsync(_settings);
+            LoadAllowedSubnetsIntoUi();
+            ShowToast("TV board settings saved.", false);
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message, true);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private void LoadAllowedSubnetsIntoUi()
+    {
+        _allowedLocationEntries = new();
+        _allowLocalhost = false;
+
+        var rawList = !string.IsNullOrWhiteSpace(_settings.AllowedSubnetsOverride)
+            ? _settings.AllowedSubnetsOverride
+                .Split(new[] { ',', ';', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToList()
+            : (SignageOptionsMonitor.CurrentValue.AllowedSubnets ?? new List<string>()).ToList();
+
+        foreach (var raw in rawList)
+        {
+            var entry = raw.Trim();
+            if (entry is "127.0.0.1/32" or "127.0.0.1" or "::1/128" or "::1")
+            {
+                _allowLocalhost = true;
+            }
+            else if (!string.IsNullOrWhiteSpace(entry) && !_allowedLocationEntries.Contains(entry, StringComparer.OrdinalIgnoreCase))
+            {
+                _allowedLocationEntries.Add(entry);
+            }
+        }
+    }
+
+    private void AddAllowedIp()
+    {
+        var raw = _newAllowedIp.Trim();
+        if (string.IsNullOrWhiteSpace(raw)) return;
+
+        if (raw.Contains('/'))
+        {
+            if (!System.Net.IPNetwork.TryParse(raw, out _))
+            {
+                ShowToast("That doesn't look like a valid IP or range (example: 72.45.123.88 or 10.8.0.0/24).", true);
+                return;
+            }
+        }
+        else
+        {
+            if (!System.Net.IPAddress.TryParse(raw, out var ip))
+            {
+                ShowToast("That doesn't look like a valid IP address (example: 72.45.123.88).", true);
+                return;
+            }
+            raw = ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6
+                ? $"{ip}/128"
+                : $"{ip}/32";
+        }
+
+        if (raw is "127.0.0.1/32" or "::1/128")
+        {
+            _allowLocalhost = true;
+        }
+        else if (!_allowedLocationEntries.Contains(raw, StringComparer.OrdinalIgnoreCase))
+        {
+            _allowedLocationEntries.Add(raw);
+        }
+
+        _newAllowedIp = "";
+        SyncAllowedSubnetsFromUi();
+    }
+
+    private void RemoveAllowedIp(string entry)
+    {
+        _allowedLocationEntries.Remove(entry);
+        SyncAllowedSubnetsFromUi();
+    }
+
+    private void SyncAllowedSubnetsFromUi()
+    {
+        var all = new List<string>();
+        if (_allowLocalhost)
+        {
+            all.Add("127.0.0.1/32");
+            all.Add("::1/128");
+        }
+        all.AddRange(_allowedLocationEntries);
+        _settings.AllowedSubnetsOverride = all.Count > 0 ? string.Join(Environment.NewLine, all) : null;
+    }
+
+    private static string FormatFriendlyIp(string entry)
+        => entry.EndsWith("/32", StringComparison.Ordinal) ? entry[..^3]
+         : entry.EndsWith("/128", StringComparison.Ordinal) ? entry[..^4]
+         : entry;
+
+    private void OpenFullPreview()
+    {
+        _previewSlides = _messages.Where(IsCurrentlyLive).ToList();
+        _previewIndex = 0;
+        _previewPhotoIndex = 0;
+        _showFullPreview = true;
+        _previewTimer?.Dispose();
+        _previewTimer = new System.Threading.Timer(_ => InvokeAsync(AdvancePreviewTick), null, 4000, 4000);
+    }
+
+    private void CloseFullPreview()
+    {
+        _showFullPreview = false;
+        _previewTimer?.Dispose();
+        _previewTimer = null;
+    }
+
+    private void AdvancePreviewTick()
+    {
+        if (!_showFullPreview || _previewSlides.Count == 0) return;
+        var current = _previewSlides[_previewIndex];
+        if (current.SlideType == "PhotoSlideshow")
+        {
+            var gallery = SignageService.ParseGalleryUrls(current.GalleryJson);
+            if (_previewPhotoIndex + 1 < gallery.Count)
+            {
+                _previewPhotoIndex++;
+                StateHasChanged();
+                return;
+            }
+        }
+        NextPreviewSlide();
+    }
+
+    private void NextPreviewSlide()
+    {
+        if (_previewSlides.Count == 0) return;
+        _previewIndex = (_previewIndex + 1) % _previewSlides.Count;
+        _previewPhotoIndex = 0;
+        StateHasChanged();
+    }
+
+    private void PrevPreviewSlide()
+    {
+        if (_previewSlides.Count == 0) return;
+        _previewIndex = (_previewIndex - 1 + _previewSlides.Count) % _previewSlides.Count;
+        _previewPhotoIndex = 0;
+        StateHasChanged();
+    }
+
+    private RenderFragment RenderSlidePreview(SignageMessage m, List<string> gallery, int photoIdx) => __builder =>
+    {
+        if (m.SlideType == "FullPhoto" && !string.IsNullOrWhiteSpace(m.ImageUrl))
+        {
+            <img src="@m.ImageUrl" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:2;" />
+            <img src="@m.ImageUrl" alt="" style="position:absolute;inset:-4%;width:108%;height:108%;object-fit:cover;filter:blur(18px) brightness(0.35);" />
+            @if (!string.IsNullOrWhiteSpace(m.Title))
+            {
+                <div style="position:absolute;left:14px;bottom:34px;z-index:5;background:rgba(5,8,17,0.75);padding:4px 12px;border-radius:8px;font-weight:600;font-size:0.9rem;">@m.Title</div>
+            }
+        }
+        else if (m.SlideType == "PhotoSlideshow" && gallery.Count > 0)
+        {
+            var safeUrl = gallery[Math.Clamp(photoIdx, 0, gallery.Count - 1)];
+            <img src="@safeUrl" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:2;" />
+            <img src="@safeUrl" alt="" style="position:absolute;inset:-4%;width:108%;height:108%;object-fit:cover;filter:blur(18px) brightness(0.35);" />
+            <div style="position:absolute;left:14px;bottom:34px;z-index:5;background:rgba(5,8,17,0.75);padding:4px 12px;border-radius:8px;font-weight:600;font-size:0.85rem;">
+                @(string.IsNullOrWhiteSpace(m.Title) ? "Photo Slideshow" : m.Title) · @(Math.Clamp(photoIdx, 0, gallery.Count - 1) + 1)/@gallery.Count
+            </div>
+        }
+        else if (m.SlideType == "ImageWithText" && !string.IsNullOrWhiteSpace(m.ImageUrl))
+        {
+            if (m.ImageLayout == "Overlay")
+            {
+                <img src="@m.ImageUrl" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:brightness(0.45);" />
+                <div style="position:relative;z-index:2;width:88%;padding:5%;">
+                    @if (_settings.ShowBoardTitleOnSlides && !string.IsNullOrWhiteSpace(_settings.BoardTitle))
+                    {
+                        <div class="tv-preview-eyebrow">@_settings.BoardTitle</div>
+                    }
+                    <div class="tv-preview-title">@(string.IsNullOrWhiteSpace(m.Title) ? "Your Headline Here" : m.Title)</div>
+                    @if (!string.IsNullOrWhiteSpace(m.Body))
+                    {
+                        <div class="tv-preview-body">@m.Body</div>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="tv-preview-split">
+                    <div class="tv-preview-split-text">
+                        @if (_settings.ShowBoardTitleOnSlides && !string.IsNullOrWhiteSpace(_settings.BoardTitle))
+                        {
+                            <div class="tv-preview-eyebrow">@_settings.BoardTitle</div>
+                        }
+                        <div class="tv-preview-title">@(string.IsNullOrWhiteSpace(m.Title) ? "Your Headline Here" : m.Title)</div>
+                        @if (!string.IsNullOrWhiteSpace(m.Body))
+                        {
+                            <div class="tv-preview-body">@m.Body</div>
+                        }
+                    </div>
+                    <div class="tv-preview-split-media">
+                        <img src="@m.ImageUrl" alt="" />
+                    </div>
+                </div>
+            }
+        }
+        else
+        {
+            <div class="tv-preview-card">
+                @if (_settings.ShowBoardTitleOnSlides && !string.IsNullOrWhiteSpace(_settings.BoardTitle))
+                {
+                    <div class="tv-preview-eyebrow">@_settings.BoardTitle</div>
+                }
+                <div class="tv-preview-title">@(string.IsNullOrWhiteSpace(m.Title) ? "Your Headline Here" : m.Title)</div>
+                @if (!string.IsNullOrWhiteSpace(m.Body))
+                {
+                    <div class="tv-preview-body">@m.Body</div>
+                }
+            </div>
+        }
+    };
+
+    private string GetThemeClass(string? theme)
+    {
+        var effective = string.IsNullOrWhiteSpace(theme) || theme == "Default" ? _settings.DefaultTheme : theme;
+        return effective switch
+        {
+            "Midnight" => "theme-midnight",
+            "Emerald" => "theme-emerald",
+            "Crimson" => "theme-crimson",
+            _ => "theme-gold"
+        };
+    }
+
+    private static string FormatSlideType(string? slideType) => slideType switch
+    {
+        "ImageWithText" => "Photo + Text",
+        "FullPhoto" => "Photo",
+        "PhotoSlideshow" => "Slideshow",
+        _ => "Message"
+    };
+
+    private static bool IsCurrentlyLive(SignageMessage m)
+    {
+        if (!m.IsActive) return false;
+        var now = DateTime.UtcNow;
+        if (m.StartDate.HasValue && m.StartDate.Value > now) return false;
+        if (m.EndDate.HasValue && m.EndDate.Value < now) return false;
+        return true;
+    }
+
+    private static string? FormatForDateTimeInput(DateTime? utc)
+        => utc.HasValue ? utc.Value.ToLocalTime().ToString("yyyy-MM-ddTHH:mm") : null;
+
+    private static DateTime? ParseDateTimeInput(string? raw)
+        => DateTime.TryParse(raw, out var dt) ? dt.ToUniversalTime() : null;
+
+    private System.Threading.Timer? _toastTimer;
+
+    private void ShowToast(string message, bool isError)
+    {
+        _toastMessage = message;
+        _toastIsError = isError;
+        _toastTimer?.Dispose();
+        _toastTimer = null;
+
+        if (!isError)
+        {
+            _toastTimer = new System.Threading.Timer(_ =>
+            {
+                InvokeAsync(() =>
+                {
+                    _toastMessage = null;
+                    _toastTimer?.Dispose();
+                    _toastTimer = null;
+                    StateHasChanged();
+                });
+            }, null, 3000, Timeout.Infinite);
+        }
+    }
+
+    public void Dispose()
+    {
+        _previewTimer?.Dispose();
+        _toastTimer?.Dispose();
+    }
+}

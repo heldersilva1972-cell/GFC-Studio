@@ -102,6 +102,9 @@ public class GfcDbContext : DbContext
     public DbSet<ShiftReport> ShiftReports => Set<ShiftReport>();
     public DbSet<BoardAssignment> BoardAssignments => Set<BoardAssignment>();
     public DbSet<BoardPosition> BoardPositions => Set<BoardPosition>();
+    public DbSet<SignageMessage> SignageMessages => Set<SignageMessage>();
+    public DbSet<SignageDevice> SignageDevices => Set<SignageDevice>();
+    public DbSet<SignageSettings> SignageSettings => Set<SignageSettings>();
     public DbSet<SystemNotification> SystemNotifications => Set<SystemNotification>();
     public DbSet<AvailabilityCalendar> AvailabilityCalendars => Set<AvailabilityCalendar>();
     public DbSet<GoogleEventOverride> GoogleEventOverrides => Set<GoogleEventOverride>();
@@ -1323,6 +1326,49 @@ public class GfcDbContext : DbContext
         {
             entity.ToTable("BoardPositions");
             entity.HasKey(e => e.PositionID);
+        });
+
+        modelBuilder.Entity<SignageMessage>(entity =>
+        {
+            entity.ToTable("SignageMessages", "dbo");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Title).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.ImageUrl).HasMaxLength(500);
+            entity.Property(e => e.SlideType).IsRequired().HasMaxLength(30).HasDefaultValue("Message");
+            entity.Property(e => e.Theme).IsRequired().HasMaxLength(30).HasDefaultValue("Default");
+            entity.Property(e => e.ImageLayout).IsRequired().HasMaxLength(30).HasDefaultValue("Split");
+            entity.Property(e => e.SlideDurationSeconds).HasDefaultValue(5);
+            entity.Property(e => e.DisplayOrder).HasDefaultValue(0);
+            entity.Property(e => e.DurationSeconds).HasDefaultValue(12);
+            entity.Property(e => e.IsActive).HasDefaultValue(true);
+            entity.HasIndex(e => new { e.IsActive, e.DisplayOrder, e.Id })
+                  .HasDatabaseName("IX_SignageMessages_ActiveOrder");
+        });
+
+        modelBuilder.Entity<SignageDevice>(entity =>
+        {
+            entity.ToTable("SignageDevices", "dbo");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.DeviceName).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.LocationNote).HasMaxLength(200);
+            entity.Property(e => e.AccessTokenHash).IsRequired().HasMaxLength(256);
+            entity.Property(e => e.IsEnabled).HasDefaultValue(true);
+            entity.HasIndex(e => e.IsEnabled).HasDatabaseName("IX_SignageDevices_IsEnabled");
+        });
+
+        modelBuilder.Entity<SignageSettings>(entity =>
+        {
+            entity.ToTable("SignageSettings", "dbo");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.BoardTitle).IsRequired().HasMaxLength(120);
+            entity.Property(e => e.StandbySubtitle).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.StandbyLogoUrl).HasMaxLength(500);
+            entity.Property(e => e.DefaultTheme).IsRequired().HasMaxLength(30);
+            entity.Property(e => e.TransitionStyle).IsRequired().HasMaxLength(30);
+            entity.Property(e => e.ClockFormat).IsRequired().HasMaxLength(10);
+            entity.Property(e => e.ClockPosition).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.TickerText).HasMaxLength(1000);
+            entity.Property(e => e.AllowedSubnetsOverride).HasMaxLength(1000);
         });
 
         modelBuilder.Entity<PosSale>(entity =>
