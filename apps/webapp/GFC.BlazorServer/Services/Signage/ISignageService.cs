@@ -40,6 +40,7 @@ public sealed record SignageSettingsDto(
 
 public sealed record SignageBoardResponse(
     string VersionHash,
+    string ClientVersion,
     DateTime LastUpdated,
     SignageSettingsDto Settings,
     List<SignageSlideDto> Messages

@@ -22,6 +22,19 @@ public sealed class SignageService : ISignageService
 {
     public const string SubnetCacheKey = "Signage:EffectiveAllowedSubnets";
     public const string IpRestrictionCacheKey = "Signage:RequireIpRestriction";
+    public static readonly string ClientVersion = ComputeClientVersion();
+
+    private static string ComputeClientVersion()
+    {
+        try
+        {
+            var loc = typeof(SignageService).Assembly.Location;
+            if (!string.IsNullOrWhiteSpace(loc) && File.Exists(loc))
+                return File.GetLastWriteTimeUtc(loc).Ticks.ToString();
+        }
+        catch { }
+        return DateTime.UtcNow.Ticks.ToString();
+    }
     private const long MaxUploadBytes = 10 * 1024 * 1024; // 10 MB per image
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -563,7 +576,7 @@ public sealed class SignageService : ISignageService
         var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(canonical));
         var versionHash = Convert.ToHexString(hashBytes).ToLowerInvariant();
 
-        return new SignageBoardResponse(versionHash, lastUpdated, settingsDto, slides);
+        return new SignageBoardResponse(versionHash, ClientVersion, lastUpdated, settingsDto, slides);
     }
 
     // ------------------------------------------------------------------------

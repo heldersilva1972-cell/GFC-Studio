@@ -361,7 +361,8 @@
         }
         #ticker-content {
             white-space: nowrap;
-            display: inline-block;
+            display: inline-flex;
+            align-items: center;
             font-size: 1.55rem;
             font-weight: 600;
             color: #f8fafc;
@@ -369,6 +370,13 @@
             backface-visibility: hidden;
             transform: translate3d(100vw, 0, 0);
             animation: tickerScroll 22s linear infinite;
+        }
+        .ticker-sep {
+            display: inline-block;
+            margin: 0 3.2rem;
+            color: var(--accent);
+            font-size: 1.15rem;
+            opacity: 0.9;
         }
         @@keyframes tickerScroll {
             0% { transform: translate3d(100vw, 0, 0); }
@@ -400,6 +408,7 @@
             // Keep device token strictly in JS memory (never localStorage/cookies)
             const urlParams = new URLSearchParams(window.location.search);
             const deviceToken = urlParams.get("token") || @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.DeviceToken));
+            const initialClientVersion = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.ClientVersion));
             let pollIntervalMs = @Model.PollIntervalSeconds * 1000;
 
             let currentVersionHash = null;
@@ -463,16 +472,32 @@
                 document.title = currentSettings.boardTitle || "TV Message Board";
                 document.body.classList.toggle("transition-slide", currentSettings.transitionStyle === "Slide");
 
-                // Ticker bar (calculate smooth constant speed ~90px/sec regardless of message length)
+                // Ticker bar (wide visual separators + smooth constant speed ~90px/sec)
                 if (currentSettings.showTicker && currentSettings.tickerText) {
-                    const prevText = tickerContent.textContent;
-                    tickerContent.textContent = currentSettings.tickerText;
+                    const rawTicker = currentSettings.tickerText;
+                    const changed = tickerContent.dataset.rawText !== rawTicker;
+                    if (changed) {
+                        tickerContent.dataset.rawText = rawTicker;
+                        tickerContent.innerHTML = "";
+                        const parts = rawTicker.split(/\s*•\s*/).filter(p => p.trim().length > 0);
+                        parts.forEach((part, idx) => {
+                            if (idx > 0) {
+                                const sep = document.createElement("span");
+                                sep.className = "ticker-sep";
+                                sep.textContent = "◆";
+                                tickerContent.appendChild(sep);
+                            }
+                            const seg = document.createElement("span");
+                            seg.textContent = part.trim();
+                            tickerContent.appendChild(seg);
+                        });
+                    }
                     tickerBar.style.display = "flex";
                     document.documentElement.style.setProperty("--ticker-height", "58px");
-                    if (prevText !== currentSettings.tickerText || !tickerContent.dataset.sized) {
+                    if (changed || !tickerContent.dataset.sized) {
                         tickerContent.dataset.sized = "1";
                         const distancePx = window.innerWidth + tickerContent.offsetWidth;
-                        const durationSec = Math.max(12, Math.min(90, distancePx / 90));
+                        const durationSec = Math.max(12, Math.min(120, distancePx / 90));
                         tickerContent.style.animation = "none";
                         void tickerContent.offsetWidth;
                         tickerContent.style.animation = "tickerScroll " + durationSec.toFixed(1) + "s linear infinite";
@@ -794,6 +819,12 @@
 
                     const data = await res.json();
                     if (!data || !data.versionHash) return;
+
+                    // Automatically reload the TV once when a new web app build is published
+                    if (data.clientVersion && initialClientVersion && data.clientVersion !== initialClientVersion) {
+                        window.location.reload();
+                        return;
+                    }
 
                     if (data.settings && data.settings.pollIntervalSeconds >= 10) {
                         const newPollMs = data.settings.pollIntervalSeconds * 1000;

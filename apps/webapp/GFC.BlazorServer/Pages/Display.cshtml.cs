@@ -20,6 +20,7 @@ public sealed class DisplayModel : PageModel
     public string StandbySubtitle { get; private set; } = "Welcome — Announcements will appear here shortly";
     public string? StandbyLogoUrl { get; private set; }
     public bool ShowBoardTitleOnSlides { get; private set; } = true;
+    public string ClientVersion { get; private set; } = SignageService.ClientVersion;
 
     public DisplayModel(ISignageService signageService)
     {
@@ -47,6 +48,7 @@ public sealed class DisplayModel : PageModel
         StandbySubtitle = settings.StandbySubtitle;
         StandbyLogoUrl = _signageService.SanitizeImageUrl(settings.StandbyLogoUrl);
         ShowBoardTitleOnSlides = settings.ShowBoardTitleOnSlides;
+        ClientVersion = SignageService.ClientVersion;
 
         return Page();
     }
