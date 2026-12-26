@@ -24,6 +24,8 @@ BEGIN
         StartDate            DATETIME2(7)      NULL,
         EndDate              DATETIME2(7)      NULL,
         IsActive             BIT               NOT NULL CONSTRAINT DF_SignageMessages_IsActive DEFAULT (1),
+        CreatedBy            NVARCHAR(100)     NULL,
+        UpdatedBy            NVARCHAR(100)     NULL,
         CreatedAt            DATETIME2(7)      NOT NULL CONSTRAINT DF_SignageMessages_CreatedAt DEFAULT (SYSUTCDATETIME()),
         UpdatedAt            DATETIME2(7)      NOT NULL CONSTRAINT DF_SignageMessages_UpdatedAt DEFAULT (SYSUTCDATETIME())
     );
@@ -84,6 +86,7 @@ BEGIN
         ShowTicker              BIT               NOT NULL CONSTRAINT DF_SignageSettings_ShowTicker DEFAULT (0),
         TickerText              NVARCHAR(1000)    NULL,
         PollIntervalSeconds     INT               NOT NULL CONSTRAINT DF_SignageSettings_PollInterval DEFAULT (30),
+        RequireIpRestriction    BIT               NOT NULL CONSTRAINT DF_SignageSettings_RequireIpRestriction DEFAULT (1),
         AllowedSubnetsOverride  NVARCHAR(1000)    NULL,
         UpdatedAt               DATETIME2(7)      NOT NULL CONSTRAINT DF_SignageSettings_UpdatedAt DEFAULT (SYSUTCDATETIME())
     );
@@ -99,6 +102,23 @@ BEGIN
 END
 GO
 
+-- Upgrade path for existing SignageMessages tables (audit columns)
+IF COL_LENGTH('dbo.SignageMessages', 'CreatedBy') IS NULL
+BEGIN
+    ALTER TABLE dbo.SignageMessages
+        ADD CreatedBy NVARCHAR(100) NULL;
+    PRINT 'Added column CreatedBy to dbo.SignageMessages';
+END
+GO
+
+IF COL_LENGTH('dbo.SignageMessages', 'UpdatedBy') IS NULL
+BEGIN
+    ALTER TABLE dbo.SignageMessages
+        ADD UpdatedBy NVARCHAR(100) NULL;
+    PRINT 'Added column UpdatedBy to dbo.SignageMessages';
+END
+GO
+
 -- Upgrade path for existing SignageSettings tables
 IF COL_LENGTH('dbo.SignageSettings', 'ShowBoardTitleOnSlides') IS NULL
 BEGIN
@@ -110,6 +130,20 @@ END
 ELSE
 BEGIN
     PRINT 'Column ShowBoardTitleOnSlides already exists on dbo.SignageSettings';
+END
+GO
+
+-- Upgrade path for existing SignageSettings tables
+IF COL_LENGTH('dbo.SignageSettings', 'RequireIpRestriction') IS NULL
+BEGIN
+    ALTER TABLE dbo.SignageSettings
+        ADD RequireIpRestriction BIT NOT NULL
+            CONSTRAINT DF_SignageSettings_RequireIpRestriction DEFAULT (1);
+    PRINT 'Added column RequireIpRestriction to dbo.SignageSettings';
+END
+ELSE
+BEGIN
+    PRINT 'Column RequireIpRestriction already exists on dbo.SignageSettings';
 END
 GO
 

@@ -8,6 +8,7 @@
 @using Microsoft.Extensions.Options
 @inject ISignageService SignageService
 @inject IOptionsMonitor<SignageOptions> SignageOptionsMonitor
+@inject AuthenticationStateProvider AuthStateProvider
 @inject IJSRuntime JS
 
 <PageTitle>TV Message Board</PageTitle>
@@ -221,14 +222,19 @@
                             }
 
                             <div class="col-sm-6">
-                                <label class="form-label small fw-semibold mb-1">Start Date (optional)</label>
-                                <input type="datetime-local" class="form-control form-control-sm" value="@FormatForDateTimeInput(_editing.StartDate)"
-                                       @onchange="e => _editing.StartDate = ParseDateTimeInput(e.Value?.ToString())" />
+                                <label class="form-label small fw-semibold mb-1">First Day on TV (optional)</label>
+                                <input type="date" class="form-control form-control-sm" value="@FormatForDateInput(_editing.StartDate)"
+                                       @onchange="e => _editing.StartDate = ParseStartDateInput(e.Value?.ToString())" />
                             </div>
                             <div class="col-sm-6">
-                                <label class="form-label small fw-semibold mb-1">End / Expire Date (optional)</label>
-                                <input type="datetime-local" class="form-control form-control-sm" value="@FormatForDateTimeInput(_editing.EndDate)"
-                                       @onchange="e => _editing.EndDate = ParseDateTimeInput(e.Value?.ToString())" />
+                                <label class="form-label small fw-semibold mb-1">Last Day on TV (optional)</label>
+                                <input type="date" class="form-control form-control-sm" value="@FormatForDateInput(_editing.EndDate)"
+                                       @onchange="e => _editing.EndDate = ParseEndDateInput(e.Value?.ToString())" />
+                            </div>
+                            <div class="col-12">
+                                <div class="small text-muted">
+                                    <i class="bi bi-calendar-event me-1"></i>@FormatScheduleSummary(_editing.StartDate, _editing.EndDate)
+                                </div>
                             </div>
 
                             <div class="col-12 d-flex justify-content-end gap-2 pt-1">
@@ -272,23 +278,52 @@
             </div>
         </div>
 
-        <!-- Row 2: Full-Width Slide Rotation Order (Top-to-Bottom List) -->
+        <!-- Row 2: Full-Width Slide Rotation Order (Separated: On TV vs Saved for Later) -->
+        var activeSlides = _messages.Where(x => x.IsActive).ToList();
+        var savedSlides = _messages.Where(x => !x.IsActive).ToList();
+        var shownList = _showSavedSlides ? savedSlides : activeSlides;
         <div class="card shadow-sm">
             <div class="card-header py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <div>
-                    <strong><i class="bi bi-list-ol me-1"></i> Slide Rotation Order (@_messages.Count)</strong>
-                    <small class="text-muted ms-2">Slides play from <strong>top to bottom</strong> and repeat. Use the Up / Down arrows to change the order.</small>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button type="button" class="btn @(!_showSavedSlides ? "btn-dark" : "btn-outline-dark")" @onclick="() => _showSavedSlides = false">
+                            <i class="bi bi-tv me-1"></i> On TV
+                            <span class="badge @(!_showSavedSlides ? "bg-success" : "bg-secondary") ms-1">@activeSlides.Count</span>
+                        </button>
+                        <button type="button" class="btn @(_showSavedSlides ? "btn-dark" : "btn-outline-dark")" @onclick="() => _showSavedSlides = true">
+                            <i class="bi bi-archive me-1"></i> Saved for Later
+                            <span class="badge @(_showSavedSlides ? "bg-info text-dark" : "bg-secondary") ms-1">@savedSlides.Count</span>
+                        </button>
+                    </div>
+                    <small class="text-muted">
+                        @if (!_showSavedSlides)
+                        {
+                            <span>Plays from <strong>top to bottom</strong> and repeats. Flip the switch OFF to move a slide to <strong>Saved for Later</strong>.</span>
+                        }
+                        else
+                        {
+                            <span>Hidden from the TV. Flip the switch ON anytime to put a slide back on the TV.</span>
+                        }
+                    </small>
                 </div>
                 <button class="btn btn-primary btn-sm" @onclick="StartNewMessage">
                     <i class="bi bi-plus-lg me-1"></i> New Slide
                 </button>
             </div>
             <div class="card-body p-0">
-                @if (_messages.Count == 0)
+                @if (shownList.Count == 0)
                 {
                     <div class="py-4 text-center text-muted small">
-                        <i class="bi bi-easel me-1"></i>
-                        No slides yet — fill in the form above and click <strong>Add Slide</strong> to build your rotation.
+                        @if (!_showSavedSlides)
+                        {
+                            <i class="bi bi-easel me-1"></i>
+                            <span>No slides currently on the TV — add a new slide above or turn one ON from <strong>Saved for Later</strong>.</span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-archive me-1"></i>
+                            <span>No saved slides yet. Flip any slide's <strong>On TV</strong> switch OFF to store it here for reuse later.</span>
+                        }
                     </div>
                 }
                 else
@@ -297,35 +332,41 @@
                         <table class="table table-hover align-middle mb-0">
                             <thead class="table-light small text-uppercase" style="position: sticky; top: 0; z-index: 2;">
                                 <tr>
-                                    <th style="width: 120px;">Order</th>
+                                    @if (!_showSavedSlides)
+                                    {
+                                        <th style="width: 120px;">Order</th>
+                                    }
                                     <th>Slide</th>
                                     <th style="width: 120px;">Type</th>
-                                    <th style="width: 100px;">Status</th>
+                                    <th style="width: 140px;">On TV</th>
                                     <th style="width: 110px;">Duration</th>
                                     <th style="width: 170px;">Schedule</th>
-                                    <th class="text-end" style="width: 210px;">Actions</th>
+                                    <th class="text-end" style="width: 160px;">Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                @for (int i = 0; i < _messages.Count; i++)
+                                @for (int i = 0; i < shownList.Count; i++)
                                 {
-                                    var m = _messages[i];
+                                    var m = shownList[i];
                                     var isSelected = _editing.Id == m.Id && m.Id > 0;
                                     var isLive = IsCurrentlyLive(m);
                                     <tr class="@(isSelected ? "table-warning" : "")">
-                                        <td>
-                                            <div class="d-flex align-items-center gap-1">
-                                                <span class="badge bg-dark" style="min-width: 26px;">@(i + 1)</span>
-                                                <div class="btn-group btn-group-sm">
-                                                    <button class="btn btn-outline-secondary py-0 px-1" title="Move Up (plays earlier)" disabled="@(i == 0)" @onclick="() => MoveOrderAsync(m.Id, -1)">
-                                                        <i class="bi bi-arrow-up"></i>
-                                                    </button>
-                                                    <button class="btn btn-outline-secondary py-0 px-1" title="Move Down (plays later)" disabled="@(i == _messages.Count - 1)" @onclick="() => MoveOrderAsync(m.Id, 1)">
-                                                        <i class="bi bi-arrow-down"></i>
-                                                    </button>
+                                        @if (!_showSavedSlides)
+                                        {
+                                            <td>
+                                                <div class="d-flex align-items-center gap-1">
+                                                    <span class="badge bg-dark" style="min-width: 26px;">@(i + 1)</span>
+                                                    <div class="btn-group btn-group-sm">
+                                                        <button class="btn btn-outline-secondary py-0 px-1" title="Move Up (plays earlier)" disabled="@(i == 0)" @onclick="() => MoveOrderAsync(m.Id, -1)">
+                                                            <i class="bi bi-arrow-up"></i>
+                                                        </button>
+                                                        <button class="btn btn-outline-secondary py-0 px-1" title="Move Down (plays later)" disabled="@(i == shownList.Count - 1)" @onclick="() => MoveOrderAsync(m.Id, 1)">
+                                                            <i class="bi bi-arrow-down"></i>
+                                                        </button>
+                                                    </div>
                                                 </div>
-                                            </div>
-                                        </td>
+                                            </td>
+                                        }
                                         <td style="cursor:pointer;" @onclick="() => SelectMessage(m)">
                                             <div class="d-flex align-items-center gap-2">
                                                 <span class="fw-semibold">@m.Title</span>
@@ -334,21 +375,41 @@
                                                     <span class="badge bg-warning text-dark"><i class="bi bi-pencil-fill me-1"></i>EDITING</span>
                                                 }
                                             </div>
+                                            @if (!string.IsNullOrWhiteSpace(m.CreatedBy) || !string.IsNullOrWhiteSpace(m.UpdatedBy))
+                                            {
+                                                <div class="text-muted" style="font-size: 0.72rem;">
+                                                    @if (!string.IsNullOrWhiteSpace(m.CreatedBy))
+                                                    {
+                                                        <span>Added by @m.CreatedBy (@m.CreatedAt.ToLocalTime().ToString("MMM d"))</span>
+                                                    }
+                                                    @if (!string.IsNullOrWhiteSpace(m.UpdatedBy) && m.UpdatedBy != m.CreatedBy)
+                                                    {
+                                                        <span> · Edited by @m.UpdatedBy (@m.UpdatedAt.ToLocalTime().ToString("MMM d"))</span>
+                                                    }
+                                                </div>
+                                            }
                                         </td>
                                         <td><span class="badge bg-info text-dark">@FormatSlideType(m.SlideType)</span></td>
                                         <td>
-                                            @if (!m.IsActive)
-                                            {
-                                                <span class="badge bg-secondary">Hidden</span>
-                                            }
-                                            else if (isLive)
-                                            {
-                                                <span class="badge bg-success">Live</span>
-                                            }
-                                            else
-                                            {
-                                                <span class="badge bg-warning text-dark">Scheduled</span>
-                                            }
+                                            <div class="d-flex align-items-center gap-2">
+                                                <div class="form-check form-switch mb-0" title="@(m.IsActive ? "Turn OFF to hide from TV" : "Turn ON to show on TV")">
+                                                    <input class="form-check-input" type="checkbox" style="cursor:pointer;"
+                                                           checked="@m.IsActive"
+                                                           @onchange="() => ToggleActiveAsync(m)" />
+                                                </div>
+                                                @if (!m.IsActive)
+                                                {
+                                                    <span class="badge bg-secondary">Hidden</span>
+                                                }
+                                                else if (isLive)
+                                                {
+                                                    <span class="badge bg-success">Live</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge bg-warning text-dark">Scheduled</span>
+                                                }
+                                            </div>
                                         </td>
                                         <td style="width: 125px;">
                                             @if (m.SlideType == "PhotoSlideshow")
@@ -372,22 +433,12 @@
                                             }
                                         </td>
                                         <td class="small text-muted">
-                                            @if (m.StartDate.HasValue || m.EndDate.HasValue)
-                                            {
-                                                <span>@(m.StartDate?.ToLocalTime().ToString("MMM d") ?? "Now") → @(m.EndDate?.ToLocalTime().ToString("MMM d") ?? "No end")</span>
-                                            }
-                                            else
-                                            {
-                                                <span>Always</span>
-                                            }
+                                            @FormatScheduleColumn(m.StartDate, m.EndDate)
                                         </td>
                                         <td class="text-end">
                                             <div class="btn-group btn-group-sm">
                                                 <button class="btn @(isSelected ? "btn-warning text-dark" : "btn-outline-primary")" title="Edit slide" @onclick="() => SelectMessage(m)">
                                                     <i class="bi bi-pencil me-1"></i>Edit
-                                                </button>
-                                                <button class="btn @(m.IsActive ? "btn-outline-success" : "btn-outline-secondary")" title="@(m.IsActive ? "Hide from TV" : "Show on TV")" @onclick="() => ToggleActiveAsync(m)">
-                                                    <i class="bi @(m.IsActive ? "bi-eye-fill" : "bi-eye-slash")"></i>
                                                 </button>
                                                 <button class="btn btn-outline-danger" title="Delete slide" @onclick="() => DeleteMessageAsync(m.Id)">
                                                     <i class="bi bi-trash"></i>
@@ -642,18 +693,46 @@
                     </div>
                     <div class="col-md-9">
                         <div class="border rounded p-3 bg-light">
-                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                            <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-2">
                                 <div>
-                                    <label class="form-label fw-semibold mb-0">Allowed Locations (Building IPs)</label>
-                                    <div class="small text-muted">
-                                        To find a building's IP, search <strong>"what is my IP"</strong> on Google from a phone or PC on that building's Wi-Fi.
+                                    <div class="form-check form-switch mb-0">
+                                        <input class="form-check-input" type="checkbox" id="requireIpRestriction" @bind="_settings.RequireIpRestriction" />
+                                        <label class="form-check-label fw-semibold" for="requireIpRestriction">
+                                            Require Allowed IP List
+                                        </label>
+                                    </div>
+                                    <div class="small text-muted ms-4 ps-1">
+                                        <strong>ON:</strong> Only the building IPs listed below can open the TV screen (extra lock, but breaks if your ISP changes your IP).<br />
+                                        <strong>OFF:</strong> Any internet connection can open it <em>if</em> it has a valid 48-character secret TV link (recommended if your IP changes).
                                     </div>
                                 </div>
-                                <div class="form-check form-switch mb-0">
-                                    <input class="form-check-input" type="checkbox" id="allowLocalhost" @bind="_allowLocalhost" @bind:after="SyncAllowedSubnetsFromUi" />
-                                    <label class="form-check-label small fw-semibold" for="allowLocalhost">Allow testing on server PC</label>
-                                </div>
+                                @if (_settings.RequireIpRestriction)
+                                {
+                                    <div>
+                                        <div class="form-check form-switch mb-0">
+                                            <input class="form-check-input" type="checkbox" id="allowLocalhost" @bind="_allowLocalhost" @bind:after="SyncAllowedSubnetsFromUi" />
+                                            <label class="form-check-label small fw-semibold" for="allowLocalhost">Allow testing on server PC</label>
+                                        </div>
+                                        <div class="small text-muted ms-4 ps-1">
+                                            Lets you open <code>localhost/display?token=...</code> directly on the server computer.
+                                        </div>
+                                    </div>
+                                }
                             </div>
+
+                            @if (!_settings.RequireIpRestriction)
+                            {
+                                <div class="alert alert-success py-2 px-3 small mb-0">
+                                    <i class="bi bi-shield-check me-1"></i>
+                                    <strong>IP checking is OFF.</strong> TVs only need their <strong>secret link</strong> to connect — so if your internet provider changes your IP address, the TV will keep working without breaking.
+                                    <div class="text-muted mt-1">Turn this back ON anytime if you get a static IP or WireGuard VPN.</div>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="small text-muted mb-2">
+                                    To find a building's IP, search <strong>"what is my IP"</strong> on Google from a phone or PC on that building's Wi-Fi.
+                                </div>
 
                             <div class="input-group mb-2">
                                 <input type="text" class="form-control" placeholder="Paste IP address here (e.g. 72.45.123.88)"
@@ -695,6 +774,7 @@
                             <div class="form-text mt-2">
                                 You don't need to type <code>/32</code> — it's added automatically. (Advanced users can still enter ranges like <code>10.8.0.0/24</code>.)
                             </div>
+                            }
                         </div>
                     </div>
 
@@ -926,6 +1006,8 @@
 
 @code {
     private string _activeTab = "messages";
+    private bool _showSavedSlides;
+    private string? _currentUsername;
     private bool _isLoading = true;
     private bool _isBusy;
     private string? _toastMessage;
@@ -958,6 +1040,12 @@
     protected override async Task OnInitializedAsync()
     {
         _newDeviceBaseUrl = SignageOptionsMonitor.CurrentValue.DisplayBaseUrl;
+        try
+        {
+            var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+            _currentUsername = auth.User.Identity?.Name;
+        }
+        catch { }
         await ReloadAllAsync();
     }
 
@@ -1036,6 +1124,11 @@
         try
         {
             _editing.GalleryJson = _editingGallery.Count > 0 ? JsonSerializer.Serialize(_editingGallery) : null;
+            if (_editing.Id == 0)
+            {
+                _editing.CreatedBy = _currentUsername;
+            }
+            _editing.UpdatedBy = _currentUsername;
             await SignageService.SaveMessageAsync(_editing);
             _messages = await SignageService.GetAllMessagesAsync();
             ShowToast("Slide saved.", false);
@@ -1447,11 +1540,43 @@
         return true;
     }
 
-    private static string? FormatForDateTimeInput(DateTime? utc)
-        => utc.HasValue ? utc.Value.ToLocalTime().ToString("yyyy-MM-ddTHH:mm") : null;
+    private static string? FormatForDateInput(DateTime? utc)
+        => utc.HasValue ? utc.Value.ToLocalTime().ToString("yyyy-MM-dd") : null;
 
-    private static DateTime? ParseDateTimeInput(string? raw)
-        => DateTime.TryParse(raw, out var dt) ? dt.ToUniversalTime() : null;
+    private static DateTime? ParseStartDateInput(string? raw)
+    {
+        if (!DateTime.TryParse(raw, out var dt)) return null;
+        return DateTime.SpecifyKind(dt.Date, DateTimeKind.Local).ToUniversalTime();
+    }
+
+    private static DateTime? ParseEndDateInput(string? raw)
+    {
+        if (!DateTime.TryParse(raw, out var dt)) return null;
+        // Include the entire selected last day through 11:59:59 PM local time
+        return DateTime.SpecifyKind(dt.Date.AddDays(1).AddSeconds(-1), DateTimeKind.Local).ToUniversalTime();
+    }
+
+    private static string FormatScheduleSummary(DateTime? startUtc, DateTime? endUtc)
+    {
+        if (startUtc.HasValue && endUtc.HasValue)
+            return $"Runs from {startUtc.Value.ToLocalTime():MMM d, yyyy} (12:00 AM) and stays on all day through {endUtc.Value.ToLocalTime():MMM d, yyyy} (11:59 PM).";
+        if (startUtc.HasValue)
+            return $"Starts {startUtc.Value.ToLocalTime():MMM d, yyyy} (12:00 AM) and stays on until you turn it off.";
+        if (endUtc.HasValue)
+            return $"Starts immediately and stays on all day through {endUtc.Value.ToLocalTime():MMM d, yyyy} (11:59 PM).";
+        return "Shows every day until you turn it off.";
+    }
+
+    private static string FormatScheduleColumn(DateTime? startUtc, DateTime? endUtc)
+    {
+        if (startUtc.HasValue && endUtc.HasValue)
+            return $"{startUtc.Value.ToLocalTime():MMM d} – {endUtc.Value.ToLocalTime():MMM d}";
+        if (startUtc.HasValue)
+            return $"Starts {startUtc.Value.ToLocalTime():MMM d}";
+        if (endUtc.HasValue)
+            return $"Through {endUtc.Value.ToLocalTime():MMM d}";
+        return "Always";
+    }
 
     private System.Threading.Timer? _toastTimer;
 

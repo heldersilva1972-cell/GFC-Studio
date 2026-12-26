@@ -114,6 +114,14 @@ public sealed class SignageNetworkGuardMiddleware
         // Logged-in admins/staff previewing uploaded images inside /admin/signage can view
         // /signage-uploads only when authenticated or from an allowed IP; /display and /api/board
         // ALWAYS require an allowed IP regardless of login cookie.
+        // If the admin disabled IP checking (relying on the 48-char secret TV token instead),
+        // let the request pass through to token authentication.
+        if (options.TrustCloudflareHeaders && !await signageService.IsIpRestrictionRequiredAsync(context.RequestAborted))
+        {
+            await _next(context);
+            return;
+        }
+
         var allowedSubnets = await signageService.GetEffectiveAllowedSubnetsAsync(context.RequestAborted);
         if (!IsIpAllowed(clientIp, allowedSubnets))
         {

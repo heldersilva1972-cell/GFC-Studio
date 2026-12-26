@@ -80,5 +80,6 @@ public interface ISignageService
     string? SanitizeImageUrl(string? url);
     string BuildBookmarkUrl(string plaintextToken, string? baseUrlOverride = null);
     Task<List<string>> GetEffectiveAllowedSubnetsAsync(CancellationToken ct = default);
+    Task<bool> IsIpRestrictionRequiredAsync(CancellationToken ct = default);
     void InvalidateSubnetCache();
 }

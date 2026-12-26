@@ -503,6 +503,21 @@ builder.Services.AddScoped<ISecurityNotificationService, SecurityNotificationSer
         // Register .apk mapping so ASP.NET Core middleware doesn't return 404 for updates
         provider.Mappings[".apk"] = "application/vnd.android.package-archive";
 
+        // Serve /signage-uploads from persistent Storage:Root\Signage (outside IIS publish folder
+        // so redeployments never wipe uploaded TV photos). SignageNetworkGuardMiddleware runs above.
+        var signageStorageRoot = builder.Configuration["Storage:Root"];
+        if (!string.IsNullOrWhiteSpace(signageStorageRoot))
+        {
+            var signageUploadDir = Path.Combine(signageStorageRoot, "Signage");
+            Directory.CreateDirectory(signageUploadDir);
+            app.UseStaticFiles(new StaticFileOptions
+            {
+                FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(signageUploadDir),
+                RequestPath = "/signage-uploads",
+                ContentTypeProvider = provider
+            });
+        }
+
         app.UseStaticFiles(new StaticFileOptions
         {
             ContentTypeProvider = provider

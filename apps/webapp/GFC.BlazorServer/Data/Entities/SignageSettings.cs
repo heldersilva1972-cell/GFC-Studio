@@ -64,6 +64,12 @@ public class SignageSettings
     public int PollIntervalSeconds { get; set; } = 30;
 
     /// <summary>
+    /// When true, /display, /api/board, and /signage-uploads also require the client IP to match
+    /// the allowed IP/subnet list. When false, access relies on the 48-char secret TV device token.
+    /// </summary>
+    public bool RequireIpRestriction { get; set; } = true;
+
+    /// <summary>
     /// Optional comma- or newline-separated IP/CIDR allowlist overriding appsettings.json.
     /// </summary>
     [MaxLength(1000)]

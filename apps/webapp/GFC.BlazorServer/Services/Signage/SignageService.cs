@@ -12,6 +12,7 @@ using GFC.BlazorServer.Data.Entities;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 
 namespace GFC.BlazorServer.Services.Signage;
@@ -19,6 +20,7 @@ namespace GFC.BlazorServer.Services.Signage;
 public sealed class SignageService : ISignageService
 {
     public const string SubnetCacheKey = "Signage:EffectiveAllowedSubnets";
+    public const string IpRestrictionCacheKey = "Signage:RequireIpRestriction";
     private const long MaxUploadBytes = 10 * 1024 * 1024; // 10 MB per image
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -32,17 +34,20 @@ public sealed class SignageService : ISignageService
 
     private readonly IDbContextFactory<GfcDbContext> _dbFactory;
     private readonly IWebHostEnvironment _env;
+    private readonly IConfiguration _config;
     private readonly IOptionsMonitor<SignageOptions> _options;
     private readonly IMemoryCache _cache;
 
     public SignageService(
         IDbContextFactory<GfcDbContext> dbFactory,
         IWebHostEnvironment env,
+        IConfiguration config,
         IOptionsMonitor<SignageOptions> options,
         IMemoryCache cache)
     {
         _dbFactory = dbFactory;
         _env = env;
+        _config = config;
         _options = options;
         _cache = cache;
     }
@@ -114,6 +119,7 @@ public sealed class SignageService : ISignageService
             existing.StartDate = message.StartDate;
             existing.EndDate = message.EndDate;
             existing.IsActive = message.IsActive;
+            existing.UpdatedBy = string.IsNullOrWhiteSpace(message.UpdatedBy) ? existing.UpdatedBy : message.UpdatedBy.Trim();
             existing.UpdatedAt = now;
             message = existing;
         }
@@ -321,6 +327,7 @@ public sealed class SignageService : ISignageService
             existing.ShowTicker = settings.ShowTicker;
             existing.TickerText = settings.TickerText;
             existing.PollIntervalSeconds = settings.PollIntervalSeconds;
+            existing.RequireIpRestriction = settings.RequireIpRestriction;
             existing.AllowedSubnetsOverride = settings.AllowedSubnetsOverride;
             existing.UpdatedAt = DateTime.UtcNow;
         }
@@ -409,11 +416,12 @@ public sealed class SignageService : ISignageService
         if (!AllowedExtensions.Contains(ext))
             throw new InvalidOperationException("Allowed image types: .jpg, .jpeg, .png, .webp, .gif");
 
-        var webRoot = string.IsNullOrWhiteSpace(_env.WebRootPath)
-            ? Path.Combine(_env.ContentRootPath, "wwwroot")
-            : _env.WebRootPath;
-
-        var uploadDir = Path.Combine(webRoot, "signage-uploads");
+        var storageRoot = _config["Storage:Root"];
+        var uploadDir = !string.IsNullOrWhiteSpace(storageRoot)
+            ? Path.Combine(storageRoot, "Signage")
+            : Path.Combine(string.IsNullOrWhiteSpace(_env.WebRootPath)
+                ? Path.Combine(_env.ContentRootPath, "wwwroot")
+                : _env.WebRootPath, "signage-uploads");
         Directory.CreateDirectory(uploadDir);
 
         var fileName = $"{Guid.NewGuid():N}{ext}";
@@ -507,7 +515,33 @@ public sealed class SignageService : ISignageService
         return list;
     }
 
-    public void InvalidateSubnetCache() => _cache.Remove(SubnetCacheKey);
+    public async Task<bool> IsIpRestrictionRequiredAsync(CancellationToken ct = default)
+    {
+        if (_cache.TryGetValue(IpRestrictionCacheKey, out bool cached))
+            return cached;
+
+        bool required = true;
+        try
+        {
+            await using var db = await _dbFactory.CreateDbContextAsync(ct);
+            var settings = await db.SignageSettings.AsNoTracking().OrderBy(s => s.Id).FirstOrDefaultAsync(ct);
+            if (settings is not null)
+                required = settings.RequireIpRestriction;
+        }
+        catch
+        {
+            // Fail closed if table/column is not ready yet.
+        }
+
+        _cache.Set(IpRestrictionCacheKey, required, TimeSpan.FromSeconds(30));
+        return required;
+    }
+
+    public void InvalidateSubnetCache()
+    {
+        _cache.Remove(SubnetCacheKey);
+        _cache.Remove(IpRestrictionCacheKey);
+    }
 
     // ------------------------------------------------------------------------
     // Crypto helpers (32-byte random token, per-device salted SHA-256)
