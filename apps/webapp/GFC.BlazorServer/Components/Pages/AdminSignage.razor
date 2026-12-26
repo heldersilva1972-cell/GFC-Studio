@@ -4,6 +4,7 @@
 @using System.Text.Json
 @using GFC.BlazorServer.Data.Entities
 @using GFC.BlazorServer.Services.Signage
+@using GFC.Core.Models
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.Extensions.Options
 @inject ISignageService SignageService
@@ -35,7 +36,7 @@
             }
             else
             {
-                <button class="btn btn-primary btn-sm" @onclick='() => _activeTab = "messages"'>
+                <button class="btn btn-primary btn-sm" @onclick='() => SwitchTabAsync("messages")'>
                     <i class="bi bi-arrow-left me-1"></i> Back to Messages
                 </button>
             }
@@ -63,12 +64,12 @@
                 </button>
             </li>
             <li class="nav-item">
-                <button class="nav-link @(_activeTab == "settings" ? "active" : "")" @onclick='() => _activeTab = "settings"'>
+                <button class="nav-link @(_activeTab == "settings" ? "active" : "")" @onclick='() => SwitchTabAsync("settings")'>
                     <i class="bi bi-gear me-1"></i> Display Settings
                 </button>
             </li>
             <li class="nav-item">
-                <button class="nav-link @(_activeTab == "help" ? "active" : "")" @onclick='() => _activeTab = "help"'>
+                <button class="nav-link @(_activeTab == "help" ? "active" : "")" @onclick='() => SwitchTabAsync("help")'>
                     <i class="bi bi-question-circle me-1"></i> Setup &amp; Help
                 </button>
             </li>
@@ -83,8 +84,29 @@
     }
     else if (_activeTab == "messages")
     {
-        <!-- Row 1: Editor & Live Preview Side by Side (no scrolling needed) -->
-        <div class="row g-3 align-items-start mb-3">
+        if (_showSlideEditorModal)
+        {
+            <div class="modal d-block" tabindex="-1" style="background:rgba(0,0,0,0.68); z-index: 1050;" @onclick="CloseSlideEditorModal">
+                <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" style="max-width: min(96vw, 1380px);" @onclick:stopPropagation="true">
+                    <div class="modal-content">
+                        <div class="modal-header py-2 @(_editing.Id > 0 ? "bg-warning bg-opacity-25" : "bg-light")">
+                            <h6 class="modal-title d-flex align-items-center gap-2 mb-0">
+                                @if (_editing.Id > 0)
+                                {
+                                    <span class="badge bg-warning text-dark"><i class="bi bi-pencil-fill me-1"></i>EDITING</span>
+                                    <span>@_editing.Title</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-primary"><i class="bi bi-plus-circle me-1"></i>NEW</span>
+                                    <span>Create New Slide</span>
+                                }
+                            </h6>
+                            <button type="button" class="btn-close" @onclick="CloseSlideEditorModal"></button>
+                        </div>
+                        <div class="modal-body">
+        <!-- Row 1: Editor & Live Preview Side by Side inside spacious modal -->
+        <div class="row g-3 align-items-start">
             <!-- Slide Editor -->
             <div class="col-lg-6">
                 <div class="card shadow-sm @(_editing.Id > 0 ? "border-warning border-2" : "")">
@@ -108,9 +130,9 @@
                                     <i class="bi bi-x-lg me-1"></i> Cancel Edit
                                 </button>
                             }
-                            <div class="form-check form-switch mb-0">
+                            <div class="form-check form-switch mb-0" title="Turn ON to show this slide on the TV Message Board">
                                 <input class="form-check-input" type="checkbox" id="msgActive" @bind="_editing.IsActive" />
-                                <label class="form-check-label small fw-semibold" for="msgActive">Active</label>
+                                <label class="form-check-label small fw-semibold" for="msgActive">On TV</label>
                             </div>
                         </div>
                     </div>
@@ -125,7 +147,7 @@
                         <div class="row g-2">
                             <div class="col-sm-6">
                                 <label class="form-label small fw-semibold mb-1">Slide Type</label>
-                                <select class="form-select form-select-sm" @bind="_editing.SlideType">
+                                <select class="form-select form-select-sm" @bind="_editing.SlideType" @bind:after="OnSlideTypeChanged">
                                     <option value="Message">Message Slide (Text)</option>
                                     <option value="ImageWithText">Photo + Message</option>
                                     <option value="FullPhoto">Full-Screen Photo</option>
@@ -237,9 +259,112 @@
                                 </div>
                             </div>
 
+                            @{
+                                var supportsPos = SupportsCustomerDisplay(_editing.SlideType);
+                            }
+                            <div class="col-12">
+                                <div class="border rounded p-2 bg-light">
+                                    @if (!supportsPos)
+                                    {
+                                        <div class="small text-muted">
+                                            <i class="bi bi-display me-1"></i>
+                                            <strong>TV only:</strong> @FormatSlideType(_editing.SlideType) slides are not supported on the POS Customer Facing Display (the POS screen shows messages &amp; icons only).
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                            <div class="form-check form-switch mb-0">
+                                                <input class="form-check-input" type="checkbox" id="msgCustomerDisplay" @bind="_editing.ShowOnCustomerDisplay" />
+                                                <label class="form-check-label small fw-semibold" for="msgCustomerDisplay">
+                                                    <i class="bi bi-display me-1 text-primary"></i> Also show on Customer Facing Display (POS)
+                                                </label>
+                                            </div>
+                                            @if (_editing.ShowOnCustomerDisplay)
+                                            {
+                                                <small class="text-muted">Leave overrides blank to reuse TV text.</small>
+                                            }
+                                        </div>
+                                    }
+                                    @if (supportsPos && _editing.ShowOnCustomerDisplay)
+                                    {
+                                        @if (_editing.SlideType == "ImageWithText")
+                                        {
+                                            <div class="alert alert-warning py-1 px-2 mt-2 mb-1 small">
+                                                <i class="bi bi-image me-1"></i>
+                                                <strong>Photo stays on TV only:</strong> The picture will <strong>not</strong> appear on the Customer Facing Display — only the message, theme, badge, and optional icon will be shown.
+                                            </div>
+                                        }
+                                        <div class="row g-2 mt-1">
+                                            <div class="col-12">
+                                                <input type="text" class="form-control form-control-sm" maxlength="150"
+                                                       placeholder="Optional shorter title for Customer Display (leave blank to reuse TV headline)"
+                                                       @bind="_editing.CustomerDisplayTitle" @bind:event="oninput" />
+                                            </div>
+                                            <div class="col-12">
+                                                <textarea class="form-control form-control-sm" rows="2" maxlength="500"
+                                                          placeholder="Optional shorter message for Customer Display (leave blank to reuse TV message body)"
+                                                          @bind="_editing.CustomerDisplayMessage" @bind:event="oninput"></textarea>
+                                            </div>
+                                            <div class="col-sm-4">
+                                                <label class="form-label small mb-0 text-muted">POS Theme</label>
+                                                <select class="form-select form-select-sm" @bind="_editing.CustomerDisplayTheme">
+                                                    <option value="">Same as TV</option>
+                                                    <option value="ClubInfo">Deep Ocean Blue</option>
+                                                    <option value="Bakery">Warm Amber (Bakery)</option>
+                                                    <option value="Notice">Crimson Notice</option>
+                                                    <option value="Event">Purple Event</option>
+                                                    <option value="Promo">Emerald Promo</option>
+                                                    <option value="Teal">Teal</option>
+                                                    <option value="Sunset">Sunset Orange</option>
+                                                    <option value="Rose">Rose</option>
+                                                    <option value="Charcoal">Charcoal</option>
+                                                    <option value="Slate">Slate</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-sm-4">
+                                                <label class="form-label small mb-0 text-muted">Top Badge Tag</label>
+                                                <input type="text" class="form-control form-control-sm" maxlength="100"
+                                                       placeholder="e.g., ORDER NOW!"
+                                                       @bind="_editing.CustomerDisplayBadge" @bind:event="oninput" />
+                                            </div>
+                                            <div class="col-sm-4">
+                                                <label class="form-label small mb-0 text-muted">POS Icon</label>
+                                                <select class="form-select form-select-sm" @bind="_editing.CustomerDisplayIcon">
+                                                    <option value="">None</option>
+                                                    <option value="dues">💳 Dues / Card</option>
+                                                    <option value="bakery">🍞 Bread / Bakery</option>
+                                                    <option value="calendar">📅 Calendar / Event</option>
+                                                    <option value="bingo">🎱 Bingo</option>
+                                                    <option value="music">🎵 Music / Karaoke</option>
+                                                    <option value="party">🎉 Party / Special</option>
+                                                    <option value="beer">🍺 Bar / Beer</option>
+                                                    <option value="cocktail">🍸 Cocktail</option>
+                                                    <option value="wine">🍷 Wine</option>
+                                                    <option value="pizza">🍕 Pizza</option>
+                                                    <option value="food">🍽️ Food / Dinner</option>
+                                                    <option value="coffee">☕ Coffee</option>
+                                                    <option value="trophy">🏆 Trophy / Raffle</option>
+                                                    <option value="darts">🎯 Darts</option>
+                                                    <option value="star">⭐ Star</option>
+                                                    <option value="megaphone">📢 Announcement</option>
+                                                    <option value="warning">⚠️ Notice / Alert</option>
+                                                    <option value="tag">🏷️ Deal / Tag</option>
+                                                    <option value="clock">⏰ Reminder / Time</option>
+                                                    <option value="dollar">💰 Price / Fundraiser</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-12">
+                                                <small class="text-muted"><i class="bi bi-info-circle me-1"></i> The POS Customer Display shows <strong>messages &amp; icons only</strong> — TV photos stay on the TV screen.</small>
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+
                             <div class="col-12 d-flex justify-content-end gap-2 pt-1">
-                                <button class="btn btn-outline-secondary btn-sm" @onclick="StartNewMessage">
-                                    @(_editing.Id == 0 ? "Clear" : "Cancel Editing")
+                                <button class="btn btn-outline-secondary btn-sm" @onclick="CloseSlideEditorModal">
+                                    Cancel
                                 </button>
                                 <button class="btn @(_editing.Id == 0 ? "btn-success" : "btn-warning text-dark fw-semibold") btn-sm px-3" @onclick="SaveMessageAsync" disabled="@_isBusy">
                                     <i class="bi @(_editing.Id == 0 ? "bi-plus-lg" : "bi-check-lg") me-1"></i> @(_editing.Id == 0 ? "Add Slide" : "Save Changes")
@@ -250,59 +375,165 @@
                 </div>
             </div>
 
-            <!-- Live 16:9 TV Preview (Sticky right beside the editor) -->
+            <!-- Live Preview (TV 16:9 + optional Customer Facing Display Preview) -->
             <div class="col-lg-6" style="position: sticky; top: 1rem;">
                 <div class="card shadow-sm">
-                    <div class="card-header py-2 d-flex justify-content-between align-items-center">
-                        <strong><i class="bi bi-aspect-ratio me-1"></i> Live 16:9 TV Preview</strong>
+                    <div class="card-header py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        @if (_editing.ShowOnCustomerDisplay)
+                        {
+                            <div class="btn-group btn-group-sm" role="group">
+                                <button type="button" class="btn @(!_previewCustomerDisplay ? "btn-dark" : "btn-outline-dark")" @onclick="() => _previewCustomerDisplay = false">
+                                    <i class="bi bi-tv me-1"></i> TV Preview (16:9)
+                                </button>
+                                <button type="button" class="btn @(_previewCustomerDisplay ? "btn-primary" : "btn-outline-primary")" @onclick="() => _previewCustomerDisplay = true">
+                                    <i class="bi bi-display me-1"></i> Customer Display Preview
+                                </button>
+                            </div>
+                        }
+                        else
+                        {
+                            <strong><i class="bi bi-aspect-ratio me-1"></i> Live 16:9 TV Preview</strong>
+                        }
                         <small class="text-muted">Updates as you type</small>
                     </div>
                     <div class="card-body p-2 bg-dark rounded-bottom">
-                        <div class="tv-preview @GetThemeClass(_editing.Theme)">
-                            @RenderSlidePreview(_editing, _editingGallery, 0)
-                            @if (_settings.ShowClock)
+                        @if (_editing.ShowOnCustomerDisplay && _previewCustomerDisplay)
+                        {
+                            var posTitle = !string.IsNullOrWhiteSpace(_editing.CustomerDisplayTitle) ? _editing.CustomerDisplayTitle.Trim() : (_editing.Title?.Trim() ?? "");
+                            var posBody = !string.IsNullOrWhiteSpace(_editing.CustomerDisplayMessage) ? _editing.CustomerDisplayMessage.Trim() : (_editing.Body?.Trim() ?? "");
+                            var effectiveTvTheme = (_editing.Theme == "Default" || string.IsNullOrWhiteSpace(_editing.Theme)) ? _settings.DefaultTheme : _editing.Theme;
+                            var effectivePosTheme = !string.IsNullOrWhiteSpace(_editing.CustomerDisplayTheme)
+                                ? _editing.CustomerDisplayTheme
+                                : effectiveTvTheme switch { "Gold" => "Bakery", "Emerald" => "Teal", "Crimson" => "Event", _ => "ClubInfo" };
+                            var posThemeBg = GetPosPreviewGradient(effectivePosTheme);
+                            var posEmoji = GetPosPreviewEmoji(_editing.CustomerDisplayIcon);
+                            var posLines = posBody.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                            var trimmedTitle = string.IsNullOrWhiteSpace(posTitle) ? "Announcement Headline" : (posTitle.Length > 150 ? posTitle[..147] + "..." : posTitle);
+                            <div class="p-4 rounded text-center d-flex flex-column justify-content-center align-items-center"
+                                 style="background: @posThemeBg; color: #ffffff; aspect-ratio: 16 / 9; width: 100%; box-shadow: 0 10px 30px rgba(0,0,0,0.35);">
+                                @if (!string.IsNullOrWhiteSpace(_editing.CustomerDisplayBadge))
+                                {
+                                    <div class="mb-3">
+                                        <span class="badge rounded-pill px-3 py-2 fw-bold text-uppercase"
+                                              style="letter-spacing: 1.5px; font-size: 0.85rem; background: rgba(255,255,255,0.35); border: 1px solid rgba(255,255,255,0.5); color: #ffffff; text-shadow: 0 1px 2px rgba(0,0,0,0.4);">
+                                            @_editing.CustomerDisplayBadge
+                                        </span>
+                                    </div>
+                                }
+                                @if (!string.IsNullOrEmpty(posEmoji))
+                                {
+                                    <div class="mb-2" style="font-size: 3.2rem; line-height: 1.1;">@posEmoji</div>
+                                }
+                                <h3 class="fw-bold mb-2 text-white" style="text-shadow: 0 2px 6px rgba(0,0,0,0.5); letter-spacing: -0.5px; font-size: clamp(1.1rem, 2vw, 1.85rem);">
+                                    @trimmedTitle
+                                </h3>
+                                <div class="px-3" style="text-shadow: 0 1px 3px rgba(0,0,0,0.5); opacity: 0.95; max-width: 92%;">
+                                    @if (posLines.Length == 0)
+                                    {
+                                        @if (string.IsNullOrWhiteSpace(posTitle) && string.IsNullOrEmpty(posEmoji))
+                                        {
+                                            <div class="text-white" style="font-size: clamp(0.85rem, 1.2vw, 1.05rem); line-height: 1.45; font-weight: 500; opacity: 0.75;">
+                                                Your message will appear here line by line on the customer-facing screen.
+                                            </div>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        @foreach (var line in posLines.Take(4))
+                                        {
+                                            <div class="text-white" style="font-size: clamp(0.88rem, 1.3vw, @(posLines.Length <= 2 ? "1.2rem" : "1.05rem")); line-height: 1.45; font-weight: 500; margin-bottom: 3px;">
+                                                @line
+                                            </div>
+                                        }
+                                    }
+                                </div>
+                            </div>
+                            @if (_editing.SlideType == "ImageWithText")
                             {
-                                <div class="tv-preview-clock pos-@_settings.ClockPosition">
-                                    @DateTime.Now.ToString(_settings.ClockFormat == "24h" ? "HH:mm" : "h:mm tt")
+                                <div class="alert alert-warning py-1 px-2 mt-2 mb-0 small">
+                                    <i class="bi bi-image me-1"></i>
+                                    <strong>Photo not shown here:</strong> The picture stays on the TV only.
                                 </div>
                             }
-                            @if (_settings.ShowTicker && !string.IsNullOrWhiteSpace(_settings.TickerText))
+                            @if (posTitle.Length > 150 || posBody.Length > 500)
                             {
-                                <div class="tv-preview-ticker">
-                                    <span>@_settings.TickerText</span>
+                                <div class="alert alert-warning py-1 px-2 mt-2 mb-0 small">
+                                    <i class="bi bi-exclamation-triangle me-1"></i>
+                                    Text exceeds the Customer Display limit (@posTitle.Length/150 title, @posBody.Length/500 message) and will be trimmed. Use the override boxes on the left to write a shorter version.
                                 </div>
                             }
-                        </div>
+                        }
+                        else
+                        {
+                            <div class="tv-preview @GetThemeClass(_editing.Theme)">
+                                @RenderSlidePreview(_editing, _editingGallery, 0)
+                                @if (_settings.ShowClock)
+                                {
+                                    <div class="tv-preview-clock pos-@_settings.ClockPosition">
+                                        @DateTime.Now.ToString(_settings.ClockFormat == "24h" ? "HH:mm" : "h:mm tt")
+                                    </div>
+                                }
+                                @if (_settings.ShowTicker && !string.IsNullOrWhiteSpace(_settings.TickerText))
+                                {
+                                    <div class="tv-preview-ticker">
+                                        <span>@_settings.TickerText</span>
+                                    </div>
+                                }
+                            </div>
+                        }
                     </div>
                 </div>
             </div>
         </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
 
-        <!-- Row 2: Full-Width Slide Rotation Order (Separated: On TV vs Saved for Later) -->
+        <!-- Full-Width Slide Rotation Order (On TV / Customer Display / Saved for Later) -->
         var activeSlides = _messages.Where(x => x.IsActive).ToList();
-        var savedSlides = _messages.Where(x => !x.IsActive).ToList();
-        var shownList = _showSavedSlides ? savedSlides : activeSlides;
+        var customerDisplaySlides = _messages.Where(x => SupportsCustomerDisplay(x.SlideType) && x.ShowOnCustomerDisplay).ToList();
+        var savedSlides = _messages.Where(x => !x.IsActive && !(SupportsCustomerDisplay(x.SlideType) && x.ShowOnCustomerDisplay)).ToList();
+        var shownList = _slideListFilter switch
+        {
+            "pos" => customerDisplaySlides,
+            "saved" => savedSlides,
+            _ => activeSlides
+        };
         <div class="card shadow-sm">
             <div class="card-header py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div class="d-flex flex-wrap align-items-center gap-2">
                     <div class="btn-group btn-group-sm" role="group">
-                        <button type="button" class="btn @(!_showSavedSlides ? "btn-dark" : "btn-outline-dark")" @onclick="() => _showSavedSlides = false">
+                        <button type="button" class="btn @(_slideListFilter == "tv" ? "btn-dark" : "btn-outline-dark")" @onclick='() => _slideListFilter = "tv"'>
                             <i class="bi bi-tv me-1"></i> On TV
-                            <span class="badge @(!_showSavedSlides ? "bg-success" : "bg-secondary") ms-1">@activeSlides.Count</span>
+                            <span class="badge @(_slideListFilter == "tv" ? "bg-success" : "bg-secondary") ms-1">@activeSlides.Count</span>
                         </button>
-                        <button type="button" class="btn @(_showSavedSlides ? "btn-dark" : "btn-outline-dark")" @onclick="() => _showSavedSlides = true">
+                        <button type="button" class="btn @(_slideListFilter == "pos" ? "btn-dark" : "btn-outline-dark")" @onclick='() => _slideListFilter = "pos"'>
+                            <i class="bi bi-display me-1"></i> Customer Display
+                            <span class="badge @(_slideListFilter == "pos" ? "bg-primary" : "bg-secondary") ms-1">@customerDisplaySlides.Count</span>
+                            @if (_legacyAnnouncements.Count > 0)
+                            {
+                                <span class="badge bg-warning text-dark ms-1" title="@_legacyAnnouncements.Count legacy bulletin(s) from Customer Screen Displays">+@_legacyAnnouncements.Count legacy</span>
+                            }
+                        </button>
+                        <button type="button" class="btn @(_slideListFilter == "saved" ? "btn-dark" : "btn-outline-dark")" @onclick='() => _slideListFilter = "saved"'>
                             <i class="bi bi-archive me-1"></i> Saved for Later
-                            <span class="badge @(_showSavedSlides ? "bg-info text-dark" : "bg-secondary") ms-1">@savedSlides.Count</span>
+                            <span class="badge @(_slideListFilter == "saved" ? "bg-info text-dark" : "bg-secondary") ms-1">@savedSlides.Count</span>
                         </button>
                     </div>
                     <small class="text-muted">
-                        @if (!_showSavedSlides)
+                        @if (_slideListFilter == "tv")
                         {
-                            <span>Plays from <strong>top to bottom</strong> and repeats. Flip the switch OFF to move a slide to <strong>Saved for Later</strong>.</span>
+                            <span>Plays on the TV from <strong>top to bottom</strong> and repeats.</span>
+                        }
+                        else if (_slideListFilter == "pos")
+                        {
+                            <span>Shared to the POS <strong>Customer Facing Display</strong> automatically.</span>
                         }
                         else
                         {
-                            <span>Hidden from the TV. Flip the switch ON anytime to put a slide back on the TV.</span>
+                            <span>Off on both screens. Flip either switch ON anytime to reuse.</span>
                         }
                     </small>
                 </div>
@@ -314,44 +545,50 @@
                 @if (shownList.Count == 0)
                 {
                     <div class="py-4 text-center text-muted small">
-                        @if (!_showSavedSlides)
+                        @if (_slideListFilter == "tv")
                         {
                             <i class="bi bi-easel me-1"></i>
                             <span>No slides currently on the TV — add a new slide above or turn one ON from <strong>Saved for Later</strong>.</span>
                         }
+                        else if (_slideListFilter == "pos")
+                        {
+                            <i class="bi bi-display me-1"></i>
+                            <span>No slides shared to the Customer Display yet. Flip a slide's <strong>POS</strong> switch ON to share it.</span>
+                        }
                         else
                         {
                             <i class="bi bi-archive me-1"></i>
-                            <span>No saved slides yet. Flip any slide's <strong>On TV</strong> switch OFF to store it here for reuse later.</span>
+                            <span>No saved slides yet. Slides turned OFF on both screens are stored here for reuse later.</span>
                         }
                     </div>
                 }
                 else
                 {
-                    <div class="table-responsive" style="max-height: 290px; overflow-y: auto;">
+                    <div class="table-responsive" style="max-height: calc(100vh - 300px); min-height: 220px; overflow-y: auto;">
                         <table class="table table-hover align-middle mb-0">
                             <thead class="table-light small text-uppercase" style="position: sticky; top: 0; z-index: 2;">
                                 <tr>
-                                    @if (!_showSavedSlides)
+                                    @if (_slideListFilter == "tv")
                                     {
                                         <th style="width: 120px;">Order</th>
                                     }
                                     <th>Slide</th>
-                                    <th style="width: 120px;">Type</th>
-                                    <th style="width: 140px;">On TV</th>
+                                    <th style="width: 110px;">Type</th>
+                                    <th style="width: 130px;">On TV</th>
+                                    <th style="width: 105px;">POS Screen</th>
                                     <th style="width: 110px;">Duration</th>
-                                    <th style="width: 170px;">Schedule</th>
-                                    <th class="text-end" style="width: 160px;">Actions</th>
+                                    <th style="width: 140px;">Schedule</th>
+                                    <th class="text-end" style="width: 140px;">Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 @for (int i = 0; i < shownList.Count; i++)
                                 {
                                     var m = shownList[i];
-                                    var isSelected = _editing.Id == m.Id && m.Id > 0;
+                                    var isSelected = _showSlideEditorModal && _editing.Id == m.Id && m.Id > 0;
                                     var isLive = IsCurrentlyLive(m);
                                     <tr class="@(isSelected ? "table-warning" : "")">
-                                        @if (!_showSavedSlides)
+                                        @if (_slideListFilter == "tv")
                                         {
                                             <td>
                                                 <div class="d-flex align-items-center gap-1">
@@ -411,6 +648,21 @@
                                                 }
                                             </div>
                                         </td>
+                                        <td>
+                                            @if (SupportsCustomerDisplay(m.SlideType))
+                                            {
+                                                <div class="form-check form-switch mb-0" title="@(m.ShowOnCustomerDisplay ? "Turn OFF to remove from Customer Display" : "Turn ON to also show on Customer Display")">
+                                                    <input class="form-check-input" type="checkbox" style="cursor:pointer;"
+                                                           checked="@m.ShowOnCustomerDisplay"
+                                                           @onchange="() => ToggleCustomerDisplayAsync(m)" />
+                                                    <label class="form-check-label small text-muted">@(m.ShowOnCustomerDisplay ? "On" : "Off")</label>
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-light text-muted border" title="Full-Screen Photo and Photo Slideshow slides are TV only">TV only</span>
+                                            }
+                                        </td>
                                         <td style="width: 125px;">
                                             @if (m.SlideType == "PhotoSlideshow")
                                             {
@@ -453,28 +705,178 @@
                 }
             </div>
         </div>
-        <!-- Bottom Scrolling Ticker Bar (lives right on the Messages page) -->
+        if (_slideListFilter == "pos")
+        {
+            <!-- Legacy POS Customer Screen Announcements (from /admin/pos-customer-displays) -->
+            <div class="card shadow-sm mt-3">
+                <div class="card-header py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div>
+                        <strong><i class="bi bi-collection me-1 text-secondary"></i> From Customer Screen Displays (Legacy) (@_legacyAnnouncements.Count)</strong>
+                        <div class="small text-muted mt-1">
+                            These are older bulletins shared with <strong>Customer Screen Displays &amp; Bulletins</strong>. To move one over:
+                            <strong>1)</strong> Click <strong>Copy to Board</strong> — this saves an independent copy in <strong>Saved for Later</strong> (both <strong>On TV</strong> and <strong>POS Screen</strong> start <strong>OFF</strong>).
+                            <strong>2)</strong> Once you see <strong>Copied to Board</strong>, you can safely delete the old copy below without losing it.
+                            <strong>3)</strong> Open <strong>Saved for Later</strong> and turn on <strong>On TV</strong>, <strong>POS Screen</strong>, or both whenever you're ready to show it.
+                        </div>
+                    </div>
+                </div>
+                <div class="card-body p-0">
+                    @if (_legacyAnnouncements.Count == 0)
+                    {
+                        <div class="py-3 text-center text-muted small">
+                            No legacy bulletins found in Customer Screen Displays.
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive" style="max-height: calc(100vh - 380px); min-height: 280px; overflow-y: auto;">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light small text-uppercase" style="position: sticky; top: 0; z-index: 2;">
+                                    <tr>
+                                        <th>Bulletin</th>
+                                        <th style="width: 110px;">Theme</th>
+                                        <th style="width: 120px;">Badge</th>
+                                        <th style="width: 110px;">On POS</th>
+                                        <th style="width: 140px;">Schedule</th>
+                                        <th class="text-end" style="width: 260px;">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var legacy in _legacyAnnouncements)
+                                    {
+                                        var legacyEmoji = GetPosPreviewEmoji(legacy.IconOrImageUrl);
+                                        var isExpired = legacy.EndDate.HasValue && legacy.EndDate.Value.Date < DateTime.Now.Date;
+                                        var isScheduled = !isExpired && legacy.StartDate.HasValue && legacy.StartDate.Value.Date > DateTime.Now.Date;
+                                        var alreadyOnBoard = _messages.Any(x => string.Equals(x.Title?.Trim(), legacy.Title?.Trim(), StringComparison.OrdinalIgnoreCase));
+                                        <tr>
+                                            <td class="@((!legacy.IsActive || isExpired) ? "text-muted" : "")">
+                                                <div class="fw-semibold d-flex align-items-center gap-2 flex-wrap">
+                                                    <span>
+                                                        @if (!string.IsNullOrEmpty(legacyEmoji))
+                                                        {
+                                                            <span class="me-1">@legacyEmoji</span>
+                                                        }
+                                                        @legacy.Title
+                                                    </span>
+                                                    @if (alreadyOnBoard)
+                                                    {
+                                                        <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle">
+                                                            <i class="bi bi-check-circle-fill me-1"></i>Copied to Board
+                                                        </span>
+                                                    }
+                                                </div>
+                                                @if (!string.IsNullOrWhiteSpace(legacy.Message))
+                                                {
+                                                    <div class="small text-muted text-truncate" style="max-width: 380px;">@legacy.Message</div>
+                                                }
+                                            </td>
+                                            <td><span class="badge bg-secondary">@legacy.Theme</span></td>
+                                            <td class="small">
+                                                @if (!string.IsNullOrWhiteSpace(legacy.BadgeText))
+                                                {
+                                                    <span class="badge bg-light text-dark border">@legacy.BadgeText</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-muted">—</span>
+                                                }
+                                            </td>
+                                            <td>
+                                                @if (isExpired)
+                                                {
+                                                    <span class="badge bg-danger">Expired</span>
+                                                }
+                                                else
+                                                {
+                                                    <div class="d-flex align-items-center gap-1">
+                                                        <div class="form-check form-switch mb-0">
+                                                            <input class="form-check-input" type="checkbox" style="cursor:pointer;"
+                                                                   checked="@legacy.IsActive"
+                                                                   @onchange="() => ToggleLegacyActiveAsync(legacy)" />
+                                                        </div>
+                                                        @if (!legacy.IsActive)
+                                                        {
+                                                            <span class="badge bg-secondary">Off</span>
+                                                        }
+                                                        else if (isScheduled)
+                                                        {
+                                                            <span class="badge bg-warning text-dark">Scheduled</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="badge bg-success">Live</span>
+                                                        }
+                                                    </div>
+                                                }
+                                            </td>
+                                            <td class="small text-muted">
+                                                @FormatScheduleColumn(legacy.StartDate, legacy.EndDate)
+                                            </td>
+                                            <td class="text-end">
+                                                <div class="btn-group btn-group-sm">
+                                                    @if (alreadyOnBoard)
+                                                    {
+                                                        <button class="btn btn-success btn-sm" disabled style="opacity: 0.75;" title="Already copied to the TV Message Board (Saved for Later / On TV / Customer Display)">
+                                                            <i class="bi bi-check2 me-1"></i>Copied
+                                                        </button>
+                                                    }
+                                                    else
+                                                    {
+                                                        <button class="btn btn-outline-success" title="Create a copy in Saved for Later without modifying this legacy bulletin" @onclick="() => MoveLegacyToSignageAsync(legacy)" disabled="@_isBusy">
+                                                            <i class="bi bi-box-arrow-in-up me-1"></i>Copy to Board
+                                                        </button>
+                                                    }
+                                                    <button class="btn btn-outline-danger" title="Delete legacy bulletin" @onclick="() => DeleteLegacyAsync(legacy.Id)">
+                                                        <i class="bi bi-trash"></i>
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+
+        <!-- Bottom Scrolling Ticker Bar (supports multiple saved tickers) -->
+        var activeTickerList = _tickers.Where(t => t.IsActive && !string.IsNullOrWhiteSpace(t.Text)).ToList();
+        var effectiveTickerPreview = activeTickerList.Count > 0
+            ? string.Join("   •   ", activeTickerList.Select(t => t.Text.Trim()))
+            : (_tickers.Count == 0 ? _settings.TickerText : null);
         <div class="card shadow-sm mt-3">
             <div class="card-body py-2 px-3">
-                <div class="row g-2 align-items-center">
-                    <div class="col-auto">
-                        <div class="form-check form-switch mb-0">
-                            <input class="form-check-input" type="checkbox" id="showTickerMain" @bind="_settings.ShowTicker" />
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div class="d-flex align-items-center gap-3 flex-grow-1 text-truncate">
+                        <div class="form-check form-switch mb-0 flex-shrink-0">
+                            <input class="form-check-input" type="checkbox" id="showTickerMain"
+                                   checked="@_settings.ShowTicker"
+                                   @onchange="ToggleMasterTickerAsync" />
                             <label class="form-check-label small fw-semibold" for="showTickerMain">
                                 <i class="bi bi-megaphone me-1 text-primary"></i>Bottom Ticker
                             </label>
                         </div>
+                        <div class="small text-muted text-truncate">
+                            @if (!_settings.ShowTicker)
+                            {
+                                <span>Off — hidden from the TV.</span>
+                            }
+                            else if (!string.IsNullOrWhiteSpace(effectiveTickerPreview))
+                            {
+                                <span class="text-dark">@effectiveTickerPreview</span>
+                            }
+                            else
+                            {
+                                <span>No tickers turned ON yet — click <strong>Manage Tickers</strong> to add or enable one.</span>
+                            }
+                        </div>
                     </div>
-                    <div class="col">
-                        <input type="text" class="form-control form-control-sm" maxlength="1000"
-                               placeholder="Text that scrolls along the bottom of the TV (e.g., Welcome! • Kitchen closes at 9 PM • Bingo Fridays at 7 PM)"
-                               @bind="_settings.TickerText" @bind:event="oninput" />
-                    </div>
-                    <div class="col-auto">
-                        <button type="button" class="btn btn-success btn-sm px-3" @onclick="SaveSettingsAsync" disabled="@_isBusy">
-                            <i class="bi bi-check-lg me-1"></i> Save Ticker
-                        </button>
-                    </div>
+                    <button type="button" class="btn btn-outline-primary btn-sm flex-shrink-0" @onclick="() => _showTickersModal = true">
+                        <i class="bi bi-list-ul me-1"></i> Manage Tickers
+                        <span class="badge @(activeTickerList.Count > 0 ? "bg-success" : "bg-secondary") ms-1">@activeTickerList.Count active</span>
+                    </button>
                 </div>
             </div>
         </div>
@@ -598,7 +1000,12 @@
     else if (_activeTab == "settings")
     {
         <div class="card shadow-sm">
-            <div class="card-header"><strong><i class="bi bi-sliders me-1"></i> TV Board Settings</strong></div>
+            <div class="card-header d-flex justify-content-between align-items-center py-2">
+                <strong><i class="bi bi-sliders me-1"></i> TV Board Settings</strong>
+                <button class="btn btn-success btn-sm" @onclick="SaveSettingsAsync" disabled="@_isBusy">
+                    <i class="bi bi-check-lg me-1"></i> Save Settings
+                </button>
+            </div>
             <div class="card-body">
                 <div class="row g-3">
                     <div class="col-12"><h6 class="text-muted text-uppercase small fw-bold mb-0">Branding &amp; Standby Screen</h6></div>
@@ -863,6 +1270,201 @@
     }
 </div>
 
+@if (_showTickersModal)
+{
+    <div class="modal d-block" tabindex="-1" style="background:rgba(0,0,0,0.65); z-index: 1055;" @onclick="() => _showTickersModal = false">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" @onclick:stopPropagation="true">
+            <div class="modal-content">
+                <div class="modal-header py-2">
+                    <h6 class="modal-title fw-bold">
+                        <i class="bi bi-megaphone me-1 text-primary"></i> Saved Bottom Tickers
+                    </h6>
+                    <button type="button" class="btn-close" @onclick="() => _showTickersModal = false"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted mb-2">
+                        Turn <strong>ON</strong> one or more tickers below. When multiple tickers are ON, the TV automatically scrolls them together separated by <code>•</code>.
+                    </p>
+
+                    <div class="input-group input-group-sm mb-3">
+                        <input type="text" class="form-control" maxlength="500"
+                               placeholder="@(_editingTicker.Id == 0 ? "Add a new ticker (e.g., Kitchen closes at 9 PM)" : "Edit ticker text...")"
+                               @bind="_editingTicker.Text" @bind:event="oninput" />
+                        @if (_editingTicker.Id > 0)
+                        {
+                            <button type="button" class="btn btn-outline-secondary" @onclick="StartNewTicker">Cancel</button>
+                        }
+                        <button type="button" class="btn @(_editingTicker.Id == 0 ? "btn-primary" : "btn-warning text-dark fw-semibold")"
+                                @onclick="SaveTickerAsync" disabled="@_isBusy">
+                            <i class="bi @(_editingTicker.Id == 0 ? "bi-plus-lg" : "bi-check-lg") me-1"></i>
+                            @(_editingTicker.Id == 0 ? "Add Ticker" : "Save")
+                        </button>
+                    </div>
+
+                    @if (_tickers.Count == 0)
+                    {
+                        <div class="text-center text-muted py-4 small border rounded bg-light">
+                            No saved tickers yet. Add your first ticker message above.
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive border rounded">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light small text-uppercase">
+                                    <tr>
+                                        <th style="width: 90px;">Order</th>
+                                        <th>Ticker Message</th>
+                                        <th style="width: 90px;">On TV</th>
+                                        <th class="text-end" style="width: 110px;">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @for (int ti = 0; ti < _tickers.Count; ti++)
+                                    {
+                                        var t = _tickers[ti];
+                                        var isEditingThis = _editingTicker.Id == t.Id;
+                                        <tr class="@(isEditingThis ? "table-warning" : (!t.IsActive ? "opacity-50" : ""))">
+                                            <td>
+                                                <div class="btn-group btn-group-sm">
+                                                    <button class="btn btn-outline-secondary py-0 px-1" disabled="@(ti == 0)" @onclick="() => MoveTickerOrderAsync(t.Id, -1)">
+                                                        <i class="bi bi-arrow-up"></i>
+                                                    </button>
+                                                    <button class="btn btn-outline-secondary py-0 px-1" disabled="@(ti == _tickers.Count - 1)" @onclick="() => MoveTickerOrderAsync(t.Id, 1)">
+                                                        <i class="bi bi-arrow-down"></i>
+                                                    </button>
+                                                </div>
+                                            </td>
+                                            <td class="small">@t.Text</td>
+                                            <td>
+                                                <div class="form-check form-switch mb-0">
+                                                    <input class="form-check-input" type="checkbox" style="cursor:pointer;"
+                                                           checked="@t.IsActive"
+                                                           @onchange="() => ToggleTickerActiveAsync(t)" />
+                                                </div>
+                                            </td>
+                                            <td class="text-end">
+                                                <div class="btn-group btn-group-sm">
+                                                    <button class="btn btn-outline-primary py-0 px-2" title="Edit ticker" @onclick="() => SelectTicker(t)">
+                                                        <i class="bi bi-pencil"></i>
+                                                    </button>
+                                                    <button class="btn btn-outline-danger py-0 px-2" title="Delete ticker" @onclick="() => DeleteTickerAsync(t.Id)">
+                                                        <i class="bi bi-trash"></i>
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer py-2">
+                    <button type="button" class="btn btn-secondary btn-sm" @onclick="() => _showTickersModal = false">Done</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_editingLegacy is not null)
+{
+    <div class="modal d-block" tabindex="-1" style="background:rgba(0,0,0,0.65);" @onclick="() => _editingLegacy = null">
+        <div class="modal-dialog modal-lg modal-dialog-centered" @onclick:stopPropagation="true">
+            <div class="modal-content">
+                <div class="modal-header py-2">
+                    <h6 class="modal-title fw-bold"><i class="bi bi-pencil-square me-1 text-primary"></i> Edit Legacy Customer Display Bulletin</h6>
+                    <button type="button" class="btn-close" @onclick="() => _editingLegacy = null"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-2">
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold mb-1">Title</label>
+                            <input type="text" class="form-control form-control-sm" maxlength="150" @bind="_editingLegacy.Title" />
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold mb-1">Message</label>
+                            <textarea class="form-control form-control-sm" rows="3" maxlength="500" @bind="_editingLegacy.Message"></textarea>
+                        </div>
+                        <div class="col-sm-4">
+                            <label class="form-label small fw-semibold mb-1">POS Theme</label>
+                            <select class="form-select form-select-sm" @bind="_editingLegacy.Theme">
+                                <option value="ClubInfo">Deep Ocean Blue</option>
+                                <option value="Bakery">Warm Amber (Bakery)</option>
+                                <option value="Notice">Crimson Notice</option>
+                                <option value="Event">Purple Event</option>
+                                <option value="Promo">Emerald Promo</option>
+                                <option value="Teal">Teal</option>
+                                <option value="Sunset">Sunset Orange</option>
+                                <option value="Rose">Rose</option>
+                                <option value="Charcoal">Charcoal</option>
+                                <option value="Slate">Slate</option>
+                            </select>
+                        </div>
+                        <div class="col-sm-4">
+                            <label class="form-label small fw-semibold mb-1">Top Badge Tag</label>
+                            <input type="text" class="form-control form-control-sm" maxlength="100" @bind="_editingLegacy.BadgeText" />
+                        </div>
+                        <div class="col-sm-4">
+                            <label class="form-label small fw-semibold mb-1">Icon</label>
+                            <select class="form-select form-select-sm" @bind="_editingLegacy.IconOrImageUrl">
+                                <option value="">None</option>
+                                <option value="dues">💳 Dues / Card</option>
+                                <option value="bakery">🍞 Bread / Bakery</option>
+                                <option value="calendar">📅 Calendar / Event</option>
+                                <option value="bingo">🎱 Bingo</option>
+                                <option value="music">🎵 Music / Karaoke</option>
+                                <option value="party">🎉 Party / Special</option>
+                                <option value="beer">🍺 Bar / Beer</option>
+                                <option value="cocktail">🍸 Cocktail</option>
+                                <option value="wine">🍷 Wine</option>
+                                <option value="pizza">🍕 Pizza</option>
+                                <option value="food">🍽️ Food / Dinner</option>
+                                <option value="coffee">☕ Coffee</option>
+                                <option value="trophy">🏆 Trophy / Raffle</option>
+                                <option value="darts">🎯 Darts</option>
+                                <option value="star">⭐ Star</option>
+                                <option value="megaphone">📢 Announcement</option>
+                                <option value="warning">⚠️ Notice / Alert</option>
+                                <option value="tag">🏷️ Deal / Tag</option>
+                                <option value="clock">⏰ Reminder / Time</option>
+                                <option value="dollar">💰 Price / Fundraiser</option>
+                            </select>
+                        </div>
+                        <div class="col-sm-4">
+                            <label class="form-label small fw-semibold mb-1">First Day (optional)</label>
+                            <input type="date" class="form-control form-control-sm" value="@FormatForDateInput(_editingLegacy.StartDate)"
+                                   @onchange="e => _editingLegacy.StartDate = ParseStartDateInput(e.Value?.ToString())" />
+                        </div>
+                        <div class="col-sm-4">
+                            <label class="form-label small fw-semibold mb-1">Last Day (optional)</label>
+                            <input type="date" class="form-control form-control-sm" value="@FormatForDateInput(_editingLegacy.EndDate)"
+                                   @onchange="e => _editingLegacy.EndDate = ParseEndDateInput(e.Value?.ToString())" />
+                        </div>
+                        <div class="col-sm-4">
+                            <label class="form-label small fw-semibold mb-1">Display Order</label>
+                            <input type="number" class="form-control form-control-sm" min="0" @bind="_editingLegacy.DisplayOrder" />
+                        </div>
+                        <div class="col-12 pt-1">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="legacyActive" @bind="_editingLegacy.IsActive" />
+                                <label class="form-check-label small fw-semibold" for="legacyActive">Active on Customer Display</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer py-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => _editingLegacy = null">Cancel</button>
+                    <button type="button" class="btn btn-success btn-sm" @onclick="SaveLegacyEditAsync" disabled="@_isBusy">
+                        <i class="bi bi-check-lg me-1"></i> Save Changes
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @if (_showFullPreview)
 {
     <div class="modal d-block" tabindex="-1" style="background:rgba(0,0,0,0.82);" @onclick="CloseFullPreview">
@@ -1006,7 +1608,11 @@
 
 @code {
     private string _activeTab = "messages";
-    private bool _showSavedSlides;
+    private string _slideListFilter = "tv";
+    private bool _showSlideEditorModal;
+    private string _editingSnapshotJson = string.Empty;
+    private string _settingsSnapshotJson = string.Empty;
+    private bool _previewCustomerDisplay;
     private string? _currentUsername;
     private bool _isLoading = true;
     private bool _isBusy;
@@ -1014,6 +1620,11 @@
     private bool _toastIsError;
 
     private List<SignageMessage> _messages = new();
+    private List<SignageTicker> _tickers = new();
+    private SignageTicker _editingTicker = new() { IsActive = true };
+    private bool _showTickersModal;
+    private List<PosCustomerAnnouncement> _legacyAnnouncements = new();
+    private PosCustomerAnnouncement? _editingLegacy;
     private List<SignageDevice> _devices = new();
     private SignageSettings _settings = new();
 
@@ -1051,6 +1662,17 @@
 
     private async Task SwitchTabAsync(string tab)
     {
+        if (tab == _activeTab) return;
+
+        if (_activeTab == "settings" && HasUnsavedSettingsChanges())
+        {
+            var discard = await JS.InvokeAsync<bool>("confirm", "You have unsaved Display Settings changes. Discard them and leave this tab?");
+            if (!discard) return;
+            _settings = await SignageService.GetSettingsAsync();
+            LoadAllowedSubnetsIntoUi();
+            _settingsSnapshotJson = CaptureSettingsSnapshot();
+        }
+
         _activeTab = tab;
         if (tab == "devices")
         {
@@ -1060,7 +1682,37 @@
             }
             catch { }
         }
+        else if (tab == "settings")
+        {
+            _settingsSnapshotJson = CaptureSettingsSnapshot();
+        }
     }
+
+    private bool HasUnsavedSettingsChanges()
+        => !string.IsNullOrEmpty(_settingsSnapshotJson) && CaptureSettingsSnapshot() != _settingsSnapshotJson;
+
+    private string CaptureSettingsSnapshot()
+        => JsonSerializer.Serialize(new
+        {
+            _settings.BoardTitle,
+            _settings.StandbySubtitle,
+            _settings.StandbyLogoUrl,
+            _settings.DefaultTheme,
+            _settings.TransitionStyle,
+            _settings.DefaultDurationSeconds,
+            _settings.DefaultPhotoSeconds,
+            _settings.ShowClock,
+            _settings.ClockFormat,
+            _settings.ClockPosition,
+            _settings.ShowProgressBar,
+            _settings.ShowBoardTitleOnSlides,
+            _settings.ShowTicker,
+            _settings.TickerText,
+            _settings.PollIntervalSeconds,
+            _settings.RequireIpRestriction,
+            AllowLocalhost = _allowLocalhost,
+            Locations = _allowedLocationEntries
+        });
 
     private async Task ReloadAllAsync()
     {
@@ -1070,7 +1722,18 @@
             _messages = await SignageService.GetAllMessagesAsync();
             _devices = await SignageService.GetAllDevicesAsync();
             _settings = await SignageService.GetSettingsAsync();
+            try
+            {
+                _tickers = await SignageService.GetAllTickersAsync();
+            }
+            catch { }
+            try
+            {
+                _legacyAnnouncements = await SignageService.GetLegacyCustomerAnnouncementsAsync();
+            }
+            catch { }
             LoadAllowedSubnetsIntoUi();
+            _settingsSnapshotJson = CaptureSettingsSnapshot();
         }
         catch (Exception ex)
         {
@@ -1091,10 +1754,49 @@
             ImageLayout = "Split",
             DurationSeconds = _settings.DefaultDurationSeconds > 0 ? _settings.DefaultDurationSeconds : 12,
             SlideDurationSeconds = _settings.DefaultPhotoSeconds > 0 ? _settings.DefaultPhotoSeconds : 5,
-            IsActive = true
+            IsActive = true,
+            ShowOnCustomerDisplay = false
         };
         _editingGallery = new();
+        _previewCustomerDisplay = false;
+        _editingSnapshotJson = CaptureEditorSnapshot();
+        _showSlideEditorModal = true;
     }
+
+    private async Task CloseSlideEditorModal()
+    {
+        if (CaptureEditorSnapshot() != _editingSnapshotJson)
+        {
+            var discard = await JS.InvokeAsync<bool>("confirm", "You have unsaved changes. Discard them and close?");
+            if (!discard) return;
+        }
+        _showSlideEditorModal = false;
+        _editing = new SignageMessage();
+    }
+
+    private string CaptureEditorSnapshot()
+        => JsonSerializer.Serialize(new
+        {
+            _editing.Id,
+            _editing.Title,
+            _editing.Body,
+            _editing.ImageUrl,
+            _editing.SlideType,
+            _editing.Theme,
+            _editing.ImageLayout,
+            _editing.SlideDurationSeconds,
+            _editing.DurationSeconds,
+            _editing.StartDate,
+            _editing.EndDate,
+            _editing.IsActive,
+            _editing.ShowOnCustomerDisplay,
+            _editing.CustomerDisplayTitle,
+            _editing.CustomerDisplayMessage,
+            _editing.CustomerDisplayTheme,
+            _editing.CustomerDisplayBadge,
+            _editing.CustomerDisplayIcon,
+            Gallery = _editingGallery
+        });
 
     private void SelectMessage(SignageMessage m)
     {
@@ -1113,9 +1815,169 @@
             DurationSeconds = m.DurationSeconds,
             StartDate = m.StartDate,
             EndDate = m.EndDate,
-            IsActive = m.IsActive
+            IsActive = m.IsActive,
+            ShowOnCustomerDisplay = m.ShowOnCustomerDisplay,
+            CustomerDisplayTitle = m.CustomerDisplayTitle,
+            CustomerDisplayMessage = m.CustomerDisplayMessage,
+            CustomerDisplayTheme = m.CustomerDisplayTheme,
+            CustomerDisplayBadge = m.CustomerDisplayBadge,
+            CustomerDisplayIcon = m.CustomerDisplayIcon
         };
         _editingGallery = SignageService.ParseGalleryUrls(m.GalleryJson);
+        _previewCustomerDisplay = false;
+        _editingSnapshotJson = CaptureEditorSnapshot();
+        _showSlideEditorModal = true;
+    }
+
+    private async Task ToggleMasterTickerAsync(ChangeEventArgs e)
+    {
+        _settings.ShowTicker = e.Value is bool b && b;
+        await SaveSettingsAsync();
+    }
+
+    private void StartNewTicker()
+    {
+        _editingTicker = new SignageTicker { IsActive = true };
+    }
+
+    private void SelectTicker(SignageTicker t)
+    {
+        _editingTicker = new SignageTicker
+        {
+            Id = t.Id,
+            Text = t.Text,
+            DisplayOrder = t.DisplayOrder,
+            IsActive = t.IsActive
+        };
+    }
+
+    private async Task SaveTickerAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_editingTicker.Text)) return;
+        _isBusy = true;
+        try
+        {
+            if (_editingTicker.Id == 0)
+                _editingTicker.CreatedBy = _currentUsername;
+            _editingTicker.UpdatedBy = _currentUsername;
+            await SignageService.SaveTickerAsync(_editingTicker);
+            _tickers = await SignageService.GetAllTickersAsync();
+            StartNewTicker();
+            SyncPreviewTickerText();
+            ShowToast("Ticker saved.", false);
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message, true);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task ToggleTickerActiveAsync(SignageTicker t)
+    {
+        await SignageService.ToggleTickerActiveAsync(t.Id, !t.IsActive);
+        _tickers = await SignageService.GetAllTickersAsync();
+        SyncPreviewTickerText();
+    }
+
+    private async Task MoveTickerOrderAsync(int id, int direction)
+    {
+        await SignageService.MoveTickerOrderAsync(id, direction);
+        _tickers = await SignageService.GetAllTickersAsync();
+        SyncPreviewTickerText();
+    }
+
+    private async Task DeleteTickerAsync(int id)
+    {
+        var ok = await JS.InvokeAsync<bool>("confirm", "Delete this saved ticker? This cannot be undone.");
+        if (!ok) return;
+        await SignageService.DeleteTickerAsync(id);
+        _tickers = await SignageService.GetAllTickersAsync();
+        if (_editingTicker.Id == id) StartNewTicker();
+        SyncPreviewTickerText();
+        ShowToast("Ticker deleted.", false);
+    }
+
+    private void SyncPreviewTickerText()
+    {
+        var active = _tickers.Where(t => t.IsActive && !string.IsNullOrWhiteSpace(t.Text)).Select(t => t.Text.Trim()).ToList();
+        _settings.TickerText = active.Count > 0 ? string.Join("   •   ", active) : null;
+    }
+
+    private void OpenLegacyEditModal(PosCustomerAnnouncement legacy)
+    {
+        _editingLegacy = new PosCustomerAnnouncement
+        {
+            Id = legacy.Id,
+            Title = legacy.Title,
+            Message = legacy.Message,
+            Theme = legacy.Theme,
+            BadgeText = legacy.BadgeText,
+            IconOrImageUrl = legacy.IconOrImageUrl,
+            StartDate = legacy.StartDate,
+            EndDate = legacy.EndDate,
+            DisplayOrder = legacy.DisplayOrder,
+            IsActive = legacy.IsActive
+        };
+    }
+
+    private async Task SaveLegacyEditAsync()
+    {
+        if (_editingLegacy is null) return;
+        _isBusy = true;
+        try
+        {
+            await SignageService.SaveLegacyCustomerAnnouncementAsync(_editingLegacy);
+            _legacyAnnouncements = await SignageService.GetLegacyCustomerAnnouncementsAsync();
+            _editingLegacy = null;
+            ShowToast("Legacy bulletin updated.", false);
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message, true);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task ToggleLegacyActiveAsync(PosCustomerAnnouncement legacy)
+    {
+        await SignageService.ToggleLegacyCustomerAnnouncementActiveAsync(legacy.Id, !legacy.IsActive);
+        _legacyAnnouncements = await SignageService.GetLegacyCustomerAnnouncementsAsync();
+    }
+
+    private async Task DeleteLegacyAsync(int id)
+    {
+        var ok = await JS.InvokeAsync<bool>("confirm", "Delete this legacy bulletin from Customer Screen Displays? This cannot be undone.");
+        if (!ok) return;
+        await SignageService.DeleteLegacyCustomerAnnouncementAsync(id);
+        _legacyAnnouncements = await SignageService.GetLegacyCustomerAnnouncementsAsync();
+        ShowToast("Legacy bulletin deleted.", false);
+    }
+
+    private async Task MoveLegacyToSignageAsync(PosCustomerAnnouncement legacy)
+    {
+        _isBusy = true;
+        try
+        {
+            await SignageService.MoveLegacyAnnouncementToSignageAsync(legacy.Id, _currentUsername);
+            _messages = await SignageService.GetAllMessagesAsync();
+            _legacyAnnouncements = await SignageService.GetLegacyCustomerAnnouncementsAsync();
+            ShowToast($"Copied \"{legacy.Title}\" to Saved for Later on the TV Message Board. Turn on TV / POS whenever you're ready.", false);
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message, true);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
     }
 
     private async Task SaveMessageAsync()
@@ -1132,7 +1994,7 @@
             await SignageService.SaveMessageAsync(_editing);
             _messages = await SignageService.GetAllMessagesAsync();
             ShowToast("Slide saved.", false);
-            StartNewMessage();
+            _showSlideEditorModal = false;
         }
         catch (Exception ex)
         {
@@ -1146,9 +2008,11 @@
 
     private async Task DeleteMessageAsync(int id)
     {
+        var ok = await JS.InvokeAsync<bool>("confirm", "Delete this slide? This cannot be undone.");
+        if (!ok) return;
         await SignageService.DeleteMessageAsync(id);
         _messages = await SignageService.GetAllMessagesAsync();
-        if (_editing.Id == id) StartNewMessage();
+        if (_editing.Id == id) _showSlideEditorModal = false;
         ShowToast("Slide deleted.", false);
     }
 
@@ -1156,6 +2020,17 @@
     {
         await SignageService.ToggleMessageActiveAsync(m.Id, !m.IsActive);
         _messages = await SignageService.GetAllMessagesAsync();
+    }
+
+    private async Task ToggleCustomerDisplayAsync(SignageMessage m)
+    {
+        await SignageService.ToggleMessageCustomerDisplayAsync(m.Id, !m.ShowOnCustomerDisplay);
+        _messages = await SignageService.GetAllMessagesAsync();
+        if (_editing.Id == m.Id)
+        {
+            _editing.ShowOnCustomerDisplay = !m.ShowOnCustomerDisplay;
+        }
+        ShowToast(!m.ShowOnCustomerDisplay ? $"Shared \"{m.Title}\" to Customer Display." : $"Removed \"{m.Title}\" from Customer Display.", false);
     }
 
     private async Task MoveOrderAsync(int id, int direction)
@@ -1270,6 +2145,8 @@
 
     private async Task DeleteDeviceAsync(int id)
     {
+        var ok = await JS.InvokeAsync<bool>("confirm", "Remove this TV device? Its secret link will stop working immediately.");
+        if (!ok) return;
         await SignageService.DeleteDeviceAsync(id);
         _devices = await SignageService.GetAllDevicesAsync();
         ShowToast("TV removed.", false);
@@ -1290,6 +2167,7 @@
             SyncAllowedSubnetsFromUi();
             _settings = await SignageService.SaveSettingsAsync(_settings);
             LoadAllowedSubnetsIntoUi();
+            _settingsSnapshotJson = CaptureSettingsSnapshot();
             ShowToast("TV board settings saved.", false);
         }
         catch (Exception ex)
@@ -1521,6 +2399,57 @@
             "Crimson" => "theme-crimson",
             _ => "theme-gold"
         };
+    }
+
+    private static string GetPosPreviewGradient(string? theme) => theme switch
+    {
+        "Bakery" => "radial-gradient(circle at 50% 35%, #f59e0b 0%, #b45309 45%, #451a03 100%)",
+        "Notice" => "radial-gradient(circle at 50% 35%, #f43f5e 0%, #be123c 45%, #4c0519 100%)",
+        "Event" => "radial-gradient(circle at 50% 35%, #8b5cf6 0%, #6d28d9 45%, #2e1065 100%)",
+        "Promo" => "radial-gradient(circle at 50% 35%, #10b981 0%, #047857 45%, #022c22 100%)",
+        "Sunset" => "radial-gradient(circle at 50% 35%, #fb923c 0%, #ea580c 45%, #7c2d12 100%)",
+        "Charcoal" => "radial-gradient(circle at 50% 35%, #475569 0%, #1e293b 45%, #020617 100%)",
+        "Teal" => "radial-gradient(circle at 50% 35%, #2dd4bf 0%, #0f766e 45%, #134e4a 100%)",
+        "Rose" => "radial-gradient(circle at 50% 35%, #fb7185 0%, #e11d48 45%, #881337 100%)",
+        "Slate" => "radial-gradient(circle at 50% 35%, #94a3b8 0%, #475569 45%, #1e293b 100%)",
+        _ => "radial-gradient(circle at 50% 35%, #38bdf8 0%, #1d4ed8 45%, #0f172a 100%)"
+    };
+
+    private static string GetPosPreviewEmoji(string? icon) => icon switch
+    {
+        "bakery" => "🍞",
+        "dues" => "💳",
+        "calendar" => "📅",
+        "beer" => "🍺",
+        "cocktail" => "🍸",
+        "wine" => "🍷",
+        "pizza" => "🍕",
+        "food" => "🍽️",
+        "coffee" => "☕",
+        "party" => "🎉",
+        "trophy" => "🏆",
+        "darts" => "🎯",
+        "bingo" => "🎱",
+        "music" => "🎵",
+        "star" => "⭐",
+        "megaphone" => "📢",
+        "warning" => "⚠️",
+        "tag" => "🏷️",
+        "clock" => "⏰",
+        "dollar" => "💰",
+        _ => string.Empty
+    };
+
+    private static bool SupportsCustomerDisplay(string? slideType)
+        => slideType is not ("FullPhoto" or "PhotoSlideshow");
+
+    private void OnSlideTypeChanged()
+    {
+        if (!SupportsCustomerDisplay(_editing.SlideType))
+        {
+            _editing.ShowOnCustomerDisplay = false;
+            _previewCustomerDisplay = false;
+        }
     }
 
     private static string FormatSlideType(string? slideType) => slideType switch

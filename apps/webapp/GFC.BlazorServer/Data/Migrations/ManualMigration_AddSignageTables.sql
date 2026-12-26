@@ -24,6 +24,9 @@ BEGIN
         StartDate            DATETIME2(7)      NULL,
         EndDate              DATETIME2(7)      NULL,
         IsActive             BIT               NOT NULL CONSTRAINT DF_SignageMessages_IsActive DEFAULT (1),
+        ShowOnCustomerDisplay BIT              NOT NULL CONSTRAINT DF_SignageMessages_ShowOnCustomerDisplay DEFAULT (0),
+        CustomerDisplayTitle NVARCHAR(150)     NULL,
+        CustomerDisplayMessage NVARCHAR(500)   NULL,
         CreatedBy            NVARCHAR(100)     NULL,
         UpdatedBy            NVARCHAR(100)     NULL,
         CreatedAt            DATETIME2(7)      NOT NULL CONSTRAINT DF_SignageMessages_CreatedAt DEFAULT (SYSUTCDATETIME()),
@@ -116,6 +119,32 @@ BEGIN
     ALTER TABLE dbo.SignageMessages
         ADD UpdatedBy NVARCHAR(100) NULL;
     PRINT 'Added column UpdatedBy to dbo.SignageMessages';
+END
+GO
+
+-- Upgrade path for existing SignageMessages tables (Customer Facing Display sharing)
+IF COL_LENGTH('dbo.SignageMessages', 'ShowOnCustomerDisplay') IS NULL
+BEGIN
+    ALTER TABLE dbo.SignageMessages
+        ADD ShowOnCustomerDisplay BIT NOT NULL
+            CONSTRAINT DF_SignageMessages_ShowOnCustomerDisplay DEFAULT (0);
+    PRINT 'Added column ShowOnCustomerDisplay to dbo.SignageMessages';
+END
+GO
+
+IF COL_LENGTH('dbo.SignageMessages', 'CustomerDisplayTitle') IS NULL
+BEGIN
+    ALTER TABLE dbo.SignageMessages
+        ADD CustomerDisplayTitle NVARCHAR(150) NULL;
+    PRINT 'Added column CustomerDisplayTitle to dbo.SignageMessages';
+END
+GO
+
+IF COL_LENGTH('dbo.SignageMessages', 'CustomerDisplayMessage') IS NULL
+BEGIN
+    ALTER TABLE dbo.SignageMessages
+        ADD CustomerDisplayMessage NVARCHAR(500) NULL;
+    PRINT 'Added column CustomerDisplayMessage to dbo.SignageMessages';
 END
 GO
 

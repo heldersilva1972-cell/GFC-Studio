@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using GFC.BlazorServer.Data.Entities;
+using GFC.Core.Models;
 
 namespace GFC.BlazorServer.Services.Signage;
 
@@ -57,6 +58,7 @@ public interface ISignageService
     Task<SignageMessage> SaveMessageAsync(SignageMessage message, CancellationToken ct = default);
     Task DeleteMessageAsync(int id, CancellationToken ct = default);
     Task ToggleMessageActiveAsync(int id, bool isActive, CancellationToken ct = default);
+    Task ToggleMessageCustomerDisplayAsync(int id, bool showOnCustomerDisplay, CancellationToken ct = default);
     Task MoveMessageOrderAsync(int id, int direction, CancellationToken ct = default);
 
     // Admin - Devices
@@ -68,6 +70,13 @@ public interface ISignageService
     // Admin - Settings
     Task<SignageSettings> GetSettingsAsync(CancellationToken ct = default);
     Task<SignageSettings> SaveSettingsAsync(SignageSettings settings, CancellationToken ct = default);
+
+    // Admin - Saved Tickers
+    Task<List<SignageTicker>> GetAllTickersAsync(CancellationToken ct = default);
+    Task<SignageTicker> SaveTickerAsync(SignageTicker ticker, CancellationToken ct = default);
+    Task DeleteTickerAsync(int id, CancellationToken ct = default);
+    Task ToggleTickerActiveAsync(int id, bool isActive, CancellationToken ct = default);
+    Task MoveTickerOrderAsync(int id, int direction, CancellationToken ct = default);
 
     // Public Board / Token Auth
     Task<SignageDevice?> ValidateDeviceTokenAsync(string? rawToken, CancellationToken ct = default);
@@ -82,4 +91,11 @@ public interface ISignageService
     Task<List<string>> GetEffectiveAllowedSubnetsAsync(CancellationToken ct = default);
     Task<bool> IsIpRestrictionRequiredAsync(CancellationToken ct = default);
     void InvalidateSubnetCache();
+
+    // Legacy POS Customer Screen Announcements (for unified management & migration)
+    Task<List<PosCustomerAnnouncement>> GetLegacyCustomerAnnouncementsAsync(CancellationToken ct = default);
+    Task SaveLegacyCustomerAnnouncementAsync(PosCustomerAnnouncement announcement, CancellationToken ct = default);
+    Task ToggleLegacyCustomerAnnouncementActiveAsync(int id, bool isActive, CancellationToken ct = default);
+    Task DeleteLegacyCustomerAnnouncementAsync(int id, CancellationToken ct = default);
+    Task<SignageMessage> MoveLegacyAnnouncementToSignageAsync(int legacyId, string? username, CancellationToken ct = default);
 }

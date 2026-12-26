@@ -2549,6 +2549,65 @@ public class PosApiController : ControllerBase
                 .ThenBy(a => a.Id)
                 .ToListAsync();
 
+            // Safely append any TV Message Board slides marked "Show on Customer Display"
+            // without modifying or risking existing PosCustomerAnnouncements.
+            try
+            {
+                var nowUtc = DateTime.UtcNow;
+                var sharedSlides = await db.SignageMessages
+                    .AsNoTracking()
+                    .Where(m => m.ShowOnCustomerDisplay &&
+                                (!m.StartDate.HasValue || m.StartDate.Value <= nowUtc) &&
+                                (!m.EndDate.HasValue || m.EndDate.Value >= nowUtc))
+                    .OrderBy(m => m.DisplayOrder)
+                    .ThenBy(m => m.Id)
+                    .ToListAsync();
+
+                var baseOrder = announcements.Count > 0 ? announcements.Max(a => a.DisplayOrder) + 1 : 1;
+                foreach (var slide in sharedSlides)
+                {
+                    var title = !string.IsNullOrWhiteSpace(slide.CustomerDisplayTitle)
+                        ? slide.CustomerDisplayTitle.Trim()
+                        : slide.Title.Trim();
+                    if (title.Length > 150) title = title[..147] + "...";
+
+                    var body = !string.IsNullOrWhiteSpace(slide.CustomerDisplayMessage)
+                        ? slide.CustomerDisplayMessage.Trim()
+                        : (slide.Body?.Trim() ?? string.Empty);
+                    if (body.Length > 500) body = body[..497] + "...";
+
+                    // POS Customer Display is messages + emoji icons only (no TV photo URLs sent)
+                    var mappedTheme = !string.IsNullOrWhiteSpace(slide.CustomerDisplayTheme)
+                        ? slide.CustomerDisplayTheme.Trim()
+                        : slide.Theme switch
+                        {
+                            "Midnight" => "ClubInfo",
+                            "Gold" => "Bakery",
+                            "Emerald" => "Teal",
+                            "Crimson" => "Event",
+                            _ => "ClubInfo"
+                        };
+
+                    announcements.Add(new PosCustomerAnnouncement
+                    {
+                        Id = -slide.Id, // negative ID avoids colliding with PosCustomerAnnouncements IDs
+                        Title = title,
+                        Message = body,
+                        Theme = mappedTheme,
+                        BadgeText = string.IsNullOrWhiteSpace(slide.CustomerDisplayBadge) ? null : slide.CustomerDisplayBadge.Trim(),
+                        IconOrImageUrl = string.IsNullOrWhiteSpace(slide.CustomerDisplayIcon) ? null : slide.CustomerDisplayIcon.Trim(),
+                        StartDate = slide.StartDate,
+                        EndDate = slide.EndDate,
+                        DisplayOrder = baseOrder + slide.DisplayOrder,
+                        IsActive = true
+                    });
+                }
+            }
+            catch (Exception signageEx)
+            {
+                _logger.LogWarning(signageEx, "Could not append shared SignageMessages to customer display feed; returning POS announcements only.");
+            }
+
             return Ok(announcements);
         }
         catch (Exception ex)

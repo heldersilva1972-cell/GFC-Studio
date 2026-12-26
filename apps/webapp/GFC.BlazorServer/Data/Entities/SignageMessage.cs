@@ -57,6 +57,44 @@ public class SignageMessage
 
     public bool IsActive { get; set; } = true;
 
+    /// <summary>
+    /// When true, this slide is also included in GET /api/pos/customer-displays/active.
+    /// </summary>
+    public bool ShowOnCustomerDisplay { get; set; } = false;
+
+    /// <summary>
+    /// Optional shorter title override used only on the POS Customer Facing Display.
+    /// When null/empty, Title is reused.
+    /// </summary>
+    [MaxLength(150)]
+    public string? CustomerDisplayTitle { get; set; }
+
+    /// <summary>
+    /// Optional shorter message override used only on the POS Customer Facing Display.
+    /// When null/empty, Body is reused.
+    /// </summary>
+    [MaxLength(500)]
+    public string? CustomerDisplayMessage { get; set; }
+
+    /// <summary>
+    /// Optional POS Customer Facing Display theme override (ClubInfo, Bakery, Notice, Event, Promo, Teal, Sunset, Rose, Charcoal, Slate).
+    /// When null/empty, maps from the TV slide Theme.
+    /// </summary>
+    [MaxLength(30)]
+    public string? CustomerDisplayTheme { get; set; }
+
+    /// <summary>
+    /// Optional top pill badge tag on the POS Customer Facing Display (e.g., "ORDER NOW!", "SPECIAL").
+    /// </summary>
+    [MaxLength(100)]
+    public string? CustomerDisplayBadge { get; set; }
+
+    /// <summary>
+    /// Optional preset icon key matching CustomerDisplay.razor (e.g., "dues", "bingo", "beer", "calendar").
+    /// </summary>
+    [MaxLength(100)]
+    public string? CustomerDisplayIcon { get; set; }
+
     [MaxLength(100)]
     public string? CreatedBy { get; set; }
 

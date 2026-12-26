@@ -105,6 +105,7 @@ public class GfcDbContext : DbContext
     public DbSet<SignageMessage> SignageMessages => Set<SignageMessage>();
     public DbSet<SignageDevice> SignageDevices => Set<SignageDevice>();
     public DbSet<SignageSettings> SignageSettings => Set<SignageSettings>();
+    public DbSet<SignageTicker> SignageTickers => Set<SignageTicker>();
     public DbSet<SystemNotification> SystemNotifications => Set<SystemNotification>();
     public DbSet<AvailabilityCalendar> AvailabilityCalendars => Set<AvailabilityCalendar>();
     public DbSet<GoogleEventOverride> GoogleEventOverrides => Set<GoogleEventOverride>();
@@ -1369,6 +1370,19 @@ public class GfcDbContext : DbContext
             entity.Property(e => e.ClockPosition).IsRequired().HasMaxLength(20);
             entity.Property(e => e.TickerText).HasMaxLength(1000);
             entity.Property(e => e.AllowedSubnetsOverride).HasMaxLength(1000);
+        });
+
+        modelBuilder.Entity<SignageTicker>(entity =>
+        {
+            entity.ToTable("SignageTickers", "dbo");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Text).IsRequired().HasMaxLength(500);
+            entity.Property(e => e.DisplayOrder).HasDefaultValue(0);
+            entity.Property(e => e.IsActive).HasDefaultValue(true);
+            entity.Property(e => e.CreatedBy).HasMaxLength(100);
+            entity.Property(e => e.UpdatedBy).HasMaxLength(100);
+            entity.HasIndex(e => new { e.IsActive, e.DisplayOrder, e.Id })
+                  .HasDatabaseName("IX_SignageTickers_ActiveOrder");
         });
 
         modelBuilder.Entity<PosSale>(entity =>
