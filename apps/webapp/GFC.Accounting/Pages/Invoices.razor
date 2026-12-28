@@ -1,0 +1,204 @@
+@page "/accounting/invoices"
+@layout AccountingLayout
+@inject ICustomerArService CustomerService
+@inject IAccountingService AccountingService
+@inject IJSRuntime JS
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h3 class="fw-bold mb-1">Customers &amp; Invoices (A/R)</h3>
+        <div class="text-muted small">Bill hall rentals and club receivables, generate PDF invoices, and track A/R Aging</div>
+    </div>
+    <div class="d-flex gap-2 no-print">
+        <button class="btn btn-outline-secondary btn-sm" @onclick="() => _showCustomerModal = true"><i class="bi bi-person-plus me-1"></i> New Customer</button>
+        <button class="btn btn-qbo btn-sm" @onclick="OpenInvoiceModal"><i class="bi bi-file-earmark-plus me-1"></i> Create Invoice</button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_message))
+{
+    <div class="alert @(_isError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2">@_message <button type="button" class="btn-close" @onclick="() => _message = null"></button></div>
+}
+
+<div class="d-flex gap-2 mb-3 no-print">
+    <button class="btn btn-sm @(_tab == "invoices" ? "btn-dark" : "btn-outline-secondary")" @onclick='() => _tab = "invoices"'>Invoices (@_invoices.Count)</button>
+    <button class="btn btn-sm @(_tab == "customers" ? "btn-dark" : "btn-outline-secondary")" @onclick='() => _tab = "customers"'>Customers (@_customers.Count)</button>
+    <button class="btn btn-sm @(_tab == "aging" ? "btn-dark" : "btn-outline-secondary")" @onclick='() => _tab = "aging"'>A/R Aging</button>
+</div>
+
+<div class="gfc-acct-card overflow-hidden">
+    @if (_tab == "invoices")
+    {
+        <div class="table-responsive">
+            <table class="gfc-acct-table">
+                <thead><tr><th>Invoice #</th><th>Customer</th><th>Due Date</th><th>Status</th><th class="num-col">Total</th><th class="num-col">Balance</th><th class="text-end no-print">Actions</th></tr></thead>
+                <tbody>
+                    @if (_invoices.Count == 0) { <tr><td colspan="7" class="text-center text-muted p-4">No invoices created yet.</td></tr> }
+                    @foreach (var inv in _invoices)
+                    {
+                        <tr>
+                            <td class="font-monospace fw-semibold">@inv.InvoiceNumber</td>
+                            <td>@inv.Customer.Name</td>
+                            <td>@inv.DueDate.ToString("MMM d, yyyy")</td>
+                            <td><span class="badge @(inv.Status == InvoiceStatus.Paid ? "bg-success-subtle text-success" : "bg-warning-subtle text-warning-emphasis")">@inv.Status</span></td>
+                            <td class="num-col">@inv.TotalAmount.ToString("C")</td>
+                            <td class="num-col fw-semibold">@inv.BalanceDue.ToString("C")</td>
+                            <td class="text-end no-print">
+                                <button class="btn btn-sm btn-link p-0 me-2 text-decoration-none" @onclick="() => DownloadPdfAsync(inv)">PDF</button>
+                                @if (inv.BalanceDue > 0)
+                                {
+                                    <button class="btn btn-sm btn-link text-success p-0 text-decoration-none" @onclick="() => OpenReceiveModal(inv)">Receive</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else if (_tab == "customers")
+    {
+        <div class="table-responsive">
+            <table class="gfc-acct-table">
+                <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Address</th></tr></thead>
+                <tbody>
+                    @foreach (var c in _customers)
+                    {
+                        <tr><td class="fw-semibold">@c.Name</td><td>@(c.Email ?? "—")</td><td>@(c.Phone ?? "—")</td><td>@(c.BillingAddress ?? "—")</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="gfc-acct-table">
+                <thead><tr><th>Customer</th><th class="num-col">Current</th><th class="num-col">1–30</th><th class="num-col">31–60</th><th class="num-col">61–90</th><th class="num-col">90+</th><th class="num-col">Total</th></tr></thead>
+                <tbody>
+                    @if (_aging.Count == 0) { <tr><td colspan="7" class="text-center text-muted p-4">No open A/R balances.</td></tr> }
+                    @foreach (var r in _aging)
+                    {
+                        <tr><td class="fw-semibold">@r.EntityName</td><td class="num-col">@r.Current.ToString("C")</td><td class="num-col">@r.Days1To30.ToString("C")</td><td class="num-col">@r.Days31To60.ToString("C")</td><td class="num-col">@r.Days61To90.ToString("C")</td><td class="num-col">@r.Over90.ToString("C")</td><td class="num-col fw-bold">@r.Total.ToString("C")</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@if (_showCustomerModal)
+{
+    <div class="modal-backdrop fade show"></div>
+    <div class="modal d-block"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title fw-bold">New Customer</h5><button class="btn-close" @onclick="() => _showCustomerModal = false"></button></div>
+        <div class="modal-body row g-2">
+            <div class="col-12"><label class="form-label small fw-semibold">Name</label><input class="form-control form-control-sm" @bind="_newCustomer.Name" /></div>
+            <div class="col-6"><label class="form-label small fw-semibold">Email</label><input class="form-control form-control-sm" @bind="_newCustomer.Email" /></div>
+            <div class="col-6"><label class="form-label small fw-semibold">Phone</label><input class="form-control form-control-sm" @bind="_newCustomer.Phone" /></div>
+            <div class="col-12"><label class="form-label small fw-semibold">Billing Address</label><input class="form-control form-control-sm" @bind="_newCustomer.BillingAddress" /></div>
+        </div>
+        <div class="modal-footer"><button class="btn btn-sm btn-outline-secondary" @onclick="() => _showCustomerModal = false">Cancel</button><button class="btn btn-sm btn-qbo" @onclick="SaveCustomerAsync">Save Customer</button></div>
+    </div></div></div>
+}
+
+@if (_showInvoiceModal)
+{
+    <div class="modal-backdrop fade show"></div>
+    <div class="modal d-block"><div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title fw-bold">Create Invoice</h5><button class="btn-close" @onclick="() => _showInvoiceModal = false"></button></div>
+        <div class="modal-body">
+            <div class="row g-2 mb-3">
+                <div class="col-md-5"><label class="form-label small fw-semibold">Customer</label><select class="form-select form-select-sm" @bind="_newInvoice.CustomerId"><option value="0">-- Select --</option>@foreach (var c in _customers) { <option value="@c.CustomerId">@c.Name</option> }</select></div>
+                <div class="col-md-3"><label class="form-label small fw-semibold">Invoice Date</label><input type="date" class="form-control form-control-sm" @bind="_newInvoice.InvoiceDate" /></div>
+                <div class="col-md-4"><label class="form-label small fw-semibold">Due Date</label><input type="date" class="form-control form-control-sm" @bind="_newInvoice.DueDate" /></div>
+            </div>
+            @foreach (var item in _invoiceLines)
+            {
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4"><input class="form-control form-control-sm" placeholder="Description" @bind="item.Description" /></div>
+                    <div class="col-md-4"><select class="form-select form-select-sm" @bind="item.RevenueAccountId"><option value="0">-- Revenue Acct --</option>@foreach (var a in _accounts.Where(x => x.AccountType == AccountType.Revenue)) { <option value="@a.AccountId">@a.AccountNumber - @a.Name</option> }</select></div>
+                    <div class="col-md-2"><input type="number" step="0.01" class="form-control form-control-sm text-end" placeholder="Qty" @bind="item.Quantity" /></div>
+                    <div class="col-md-2"><input type="number" step="0.01" class="form-control form-control-sm text-end" placeholder="Price" @bind="item.UnitPrice" /></div>
+                </div>
+            }
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _invoiceLines.Add(new InvoiceLineItem { Quantity = 1 })">+ Add Line</button>
+        </div>
+        <div class="modal-footer"><button class="btn btn-sm btn-outline-secondary" @onclick="() => _showInvoiceModal = false">Cancel</button><button class="btn btn-sm btn-qbo" @onclick="SaveInvoiceAsync">Save &amp; Post Invoice</button></div>
+    </div></div></div>
+}
+
+@if (_receiveInvoice != null)
+{
+    <div class="modal-backdrop fade show"></div>
+    <div class="modal d-block"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title fw-bold">Receive Payment (#@_receiveInvoice.InvoiceNumber)</h5><button class="btn-close" @onclick="() => _receiveInvoice = null"></button></div>
+        <div class="modal-body row g-2">
+            <div class="col-6"><label class="form-label small fw-semibold">Amount</label><input type="number" step="0.01" class="form-control form-control-sm text-end" @bind="_payAmount" /></div>
+            <div class="col-6"><label class="form-label small fw-semibold">Date</label><input type="date" class="form-control form-control-sm" @bind="_payDate" /></div>
+            <div class="col-6"><label class="form-label small fw-semibold">Deposit To</label><select class="form-select form-select-sm" @bind="_depositGlId">@foreach (var a in _accounts.Where(x => x.AccountType == AccountType.Asset)) { <option value="@a.AccountId">@a.AccountNumber - @a.Name</option> }</select></div>
+            <div class="col-6"><label class="form-label small fw-semibold">Ref #</label><input class="form-control form-control-sm" @bind="_payRef" /></div>
+        </div>
+        <div class="modal-footer"><button class="btn btn-sm btn-outline-secondary" @onclick="() => _receiveInvoice = null">Cancel</button><button class="btn btn-sm btn-qbo" @onclick="RecordPaymentAsync">Record Payment</button></div>
+    </div></div></div>
+}
+
+@code {
+    private string _tab = "invoices";
+    private List<Customer> _customers = new();
+    private List<Invoice> _invoices = new();
+    private List<AgingBucketRow> _aging = new();
+    private List<AccountBalanceSummary> _accounts = new();
+    private Customer _newCustomer = new();
+    private Invoice _newInvoice = new();
+    private List<InvoiceLineItem> _invoiceLines = new();
+    private Invoice? _receiveInvoice;
+    private decimal _payAmount;
+    private DateTime _payDate = DateTime.Today;
+    private int _depositGlId;
+    private string _payRef = string.Empty;
+    private bool _showCustomerModal, _showInvoiceModal, _isError;
+    private string? _message;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _customers = await CustomerService.GetCustomersAsync();
+        _invoices = await CustomerService.GetInvoicesAsync();
+        _aging = await CustomerService.GetArAgingAsync();
+        _accounts = await AccountingService.GetChartOfAccountsAsync();
+        _depositGlId = _accounts.FirstOrDefault(a => a.AccountNumber == "1000")?.AccountId ?? 0;
+    }
+
+    private void OpenInvoiceModal() { _newInvoice = new Invoice(); _invoiceLines = new List<InvoiceLineItem> { new() { Quantity = 1 } }; _showInvoiceModal = true; }
+
+    private async Task SaveCustomerAsync()
+    {
+        try { await CustomerService.SaveCustomerAsync(_newCustomer); _newCustomer = new(); _showCustomerModal = false; _isError = false; _message = "Customer saved."; await LoadAsync(); }
+        catch (Exception ex) { _isError = true; _message = ex.Message; }
+    }
+
+    private async Task SaveInvoiceAsync()
+    {
+        try { _newInvoice.LineItems = _invoiceLines.Where(l => !string.IsNullOrWhiteSpace(l.Description)).ToList(); await CustomerService.CreateInvoiceAsync(_newInvoice); _showInvoiceModal = false; _isError = false; _message = "Invoice created and posted."; await LoadAsync(); }
+        catch (Exception ex) { _isError = true; _message = ex.Message; }
+    }
+
+    private void OpenReceiveModal(Invoice inv) { _receiveInvoice = inv; _payAmount = inv.BalanceDue; _payDate = DateTime.Today; _payRef = string.Empty; }
+
+    private async Task RecordPaymentAsync()
+    {
+        if (_receiveInvoice == null) return;
+        try { await CustomerService.RecordInvoicePaymentAsync(_receiveInvoice.InvoiceId, _payAmount, _payDate, _depositGlId, "Check", _payRef); _receiveInvoice = null; _isError = false; _message = "Payment received."; await LoadAsync(); }
+        catch (Exception ex) { _isError = true; _message = ex.Message; }
+    }
+
+    private async Task DownloadPdfAsync(Invoice inv)
+    {
+        var pdfBytes = await CustomerService.GenerateInvoicePdfAsync(inv.InvoiceId);
+        var base64 = Convert.ToBase64String(pdfBytes);
+        await JS.InvokeVoidAsync("eval",
+            $"var a=document.createElement('a');a.href='data:application/pdf;base64,{base64}';a.download='{inv.InvoiceNumber}.pdf';a.click();");
+    }
+}

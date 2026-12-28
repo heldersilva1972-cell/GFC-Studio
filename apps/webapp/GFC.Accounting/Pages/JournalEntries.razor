@@ -1,0 +1,289 @@
+@page "/accounting/journal"
+@layout AccountingLayout
+@inject IAccountingService AccountingService
+@inject NavigationManager Navigation
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h3 class="fw-bold mb-1">Journal Entries</h3>
+        <div class="text-muted small">Double-entry ledger &mdash; Debits must equal Credits before posting</div>
+    </div>
+    <button type="button" class="btn btn-qbo btn-sm no-print" @onclick="ToggleEditor">
+        <i class="bi @(_showEditor ? "bi-x-lg" : "bi-plus-lg") me-1"></i>
+        @(_showEditor ? "Close Editor" : "New Journal Entry")
+    </button>
+</div>
+
+@if (!string.IsNullOrEmpty(_message))
+{
+    <div class="alert @(_isError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2" role="alert">
+        @_message
+        <button type="button" class="btn-close" @onclick="() => _message = null"></button>
+    </div>
+}
+
+@if (_showEditor)
+{
+    <div class="gfc-acct-card mb-4 overflow-hidden">
+        <div class="p-3 border-bottom bg-light d-flex justify-content-between align-items-center">
+            <h6 class="fw-bold mb-0">New Journal Entry</h6>
+            <span class="small text-muted">Double-Entry Validation Active</span>
+        </div>
+
+        <div class="p-3">
+            <div class="row g-3 mb-3">
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold">Journal Date</label>
+                    <input type="date" class="form-control form-control-sm" @bind="_newEntry.EntryDate" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Memo / Description</label>
+                    <input type="text" class="form-control form-control-sm" placeholder="e.g. Monthly hall rental deposit" @bind="_newEntry.Memo" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold">Reference # (Optional)</label>
+                    <input type="text" class="form-control form-control-sm" placeholder="Check / Receipt #" @bind="_newEntry.SourceReference" />
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table class="gfc-acct-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 30%;">Account</th>
+                            <th style="width: 30%;">Description</th>
+                            <th class="num-col" style="width: 15%;">Debit</th>
+                            <th class="num-col" style="width: 15%;">Credit</th>
+                            <th class="text-end" style="width: 10%;"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (var i = 0; i < _lines.Count; i++)
+                        {
+                            var idx = i;
+                            var line = _lines[idx];
+                            <tr>
+                                <td>
+                                    <select class="form-select form-select-sm" @bind="line.AccountId">
+                                        <option value="0">-- Select account --</option>
+                                        @foreach (var acct in _accounts)
+                                        {
+                                            <option value="@acct.AccountId">@acct.AccountNumber &mdash; @acct.Name</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td>
+                                    <input class="form-control form-control-sm" placeholder="Line memo" @bind="line.LineDescription" />
+                                </td>
+                                <td>
+                                    <input type="number" step="0.01" min="0" class="form-control form-control-sm text-end" @bind="line.Debit" />
+                                </td>
+                                <td>
+                                    <input type="number" step="0.01" min="0" class="form-control form-control-sm text-end" @bind="line.Credit" />
+                                </td>
+                                <td class="text-end">
+                                    @if (_lines.Count > 2)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-link text-danger p-0" @onclick="() => _lines.RemoveAt(idx)">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="mt-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="AddLine">
+                    <i class="bi bi-plus-lg me-1"></i> Add Line
+                </button>
+            </div>
+        </div>
+
+        <!-- Sticky Totals Bar (UI Tweak #4) -->
+        <div class="gfc-acct-sticky-totals">
+            <div class="d-flex gap-4 align-items-center flex-wrap">
+                <div>
+                    <span class="text-muted small text-uppercase fw-bold me-1">Total Debits:</span>
+                    <span class="fw-bold font-monospace">@TotalDebits.ToString("C")</span>
+                </div>
+                <div>
+                    <span class="text-muted small text-uppercase fw-bold me-1">Total Credits:</span>
+                    <span class="fw-bold font-monospace">@TotalCredits.ToString("C")</span>
+                </div>
+                <div class="@(IsBalanced ? "gfc-acct-balance-ok" : "gfc-acct-balance-bad")">
+                    <i class="bi @(IsBalanced ? "bi-check-circle-fill" : "bi-exclamation-circle-fill") me-1"></i>
+                    Difference: @Difference.ToString("C") @(IsBalanced ? "(Balanced)" : "(Out of Balance)")
+                </div>
+            </div>
+
+            <div class="d-flex gap-2 no-print">
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => SaveEntryAsync(false)">
+                    Save Draft
+                </button>
+                <button type="button" class="btn btn-sm btn-qbo" disabled="@(!IsBalanced)" @onclick="() => SaveEntryAsync(true)">
+                    <i class="bi bi-check2-circle me-1"></i> Post Entry
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Existing Entries List -->
+<div class="gfc-acct-card overflow-hidden">
+    @if (_loading)
+    {
+        <div class="p-5 text-center"><div class="spinner-border text-success"></div></div>
+    }
+    else if (_entries.Count == 0)
+    {
+        <div class="p-4 text-center text-muted">No journal entries recorded yet.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="gfc-acct-table">
+                <thead>
+                    <tr>
+                        <th>Entry #</th>
+                        <th>Date</th>
+                        <th>Memo</th>
+                        <th>Source</th>
+                        <th>Lines</th>
+                        <th>Status</th>
+                        <th class="num-col">Total</th>
+                        <th class="text-end no-print">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var entry in _entries)
+                    {
+                        <tr>
+                            <td class="font-monospace fw-semibold">@entry.EntryNumber</td>
+                            <td>@entry.EntryDate.ToString("MMM d, yyyy")</td>
+                            <td>@entry.Memo</td>
+                            <td class="text-muted small">@entry.SourceType @(string.IsNullOrWhiteSpace(entry.SourceReference) ? "" : $"#{entry.SourceReference}")</td>
+                            <td class="small text-muted">@entry.Lines.Count lines</td>
+                            <td>
+                                <span class="badge @(entry.Status == JournalEntryStatus.Posted ? "bg-success-subtle text-success" : entry.Status == JournalEntryStatus.Voided ? "bg-danger-subtle text-danger" : "bg-secondary-subtle text-secondary")">
+                                    @entry.Status
+                                </span>
+                            </td>
+                            <td class="num-col fw-semibold">@entry.Lines.Sum(l => l.Debit).ToString("C")</td>
+                            <td class="text-end no-print">
+                                @if (entry.Status != JournalEntryStatus.Voided)
+                                {
+                                    <button type="button" class="btn btn-sm btn-link text-danger text-decoration-none p-0"
+                                            @onclick="() => VoidEntryAsync(entry)">
+                                        Void
+                                    </button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private bool _loading = true;
+    private bool _showEditor;
+    private bool _isError;
+    private string? _message;
+    private List<AccountBalanceSummary> _accounts = new();
+    private List<JournalEntry> _entries = new();
+    private JournalEntry _newEntry = new() { EntryDate = DateTime.Today };
+    private List<JournalEntryLine> _lines = new();
+
+    private decimal TotalDebits => _lines.Sum(l => l.Debit);
+    private decimal TotalCredits => _lines.Sum(l => l.Credit);
+    private decimal Difference => TotalDebits - TotalCredits;
+    private bool IsBalanced => TotalDebits > 0 && TotalDebits == TotalCredits;
+
+    protected override async Task OnInitializedAsync()
+    {
+        ResetEditor();
+        await LoadAsync();
+        if (Navigation.Uri.Contains("new=1", StringComparison.OrdinalIgnoreCase))
+            _showEditor = true;
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _accounts = await AccountingService.GetChartOfAccountsAsync();
+            _entries = await AccountingService.GetJournalEntriesAsync(take: 100);
+        }
+        catch (Exception ex)
+        {
+            _isError = true;
+            _message = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void ToggleEditor()
+    {
+        _showEditor = !_showEditor;
+        if (_showEditor) ResetEditor();
+    }
+
+    private void ResetEditor()
+    {
+        _newEntry = new JournalEntry { EntryDate = DateTime.Today };
+        _lines = new List<JournalEntryLine> { new(), new() };
+    }
+
+    private void AddLine() => _lines.Add(new JournalEntryLine());
+
+    private async Task SaveEntryAsync(bool postImmediately)
+    {
+        try
+        {
+            if (_lines.Any(l => (l.Debit > 0 || l.Credit > 0) && l.AccountId <= 0))
+            {
+                _isError = true;
+                _message = "Please choose an account for every non-zero line.";
+                return;
+            }
+
+            _newEntry.Lines = _lines.Where(l => l.Debit > 0 || l.Credit > 0).ToList();
+            var saved = await AccountingService.CreateAndPostJournalEntryAsync(_newEntry, postImmediately);
+            _isError = false;
+            _message = $"{saved.EntryNumber} {(postImmediately ? "posted" : "saved as draft")}.";
+            _showEditor = false;
+            ResetEditor();
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _isError = true;
+            _message = ex.Message;
+        }
+    }
+
+    private async Task VoidEntryAsync(JournalEntry entry)
+    {
+        try
+        {
+            await AccountingService.VoidJournalEntryAsync(entry.JournalEntryId, "Voided from Journal Entries ledger");
+            _isError = false;
+            _message = $"{entry.EntryNumber} voided.";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _isError = true;
+            _message = ex.Message;
+        }
+    }
+}

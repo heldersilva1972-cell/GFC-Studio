@@ -1,0 +1,149 @@
+@page "/accounting/reconcile"
+@layout AccountingLayout
+@inject IBankAndReconcileService BankService
+
+<div class="mb-3">
+    <h3 class="fw-bold mb-1">Bank Reconciliation</h3>
+    <div class="text-muted small">Check off cleared statement items until the difference reaches <strong>$0.00</strong>, then finish and lock the period.</div>
+</div>
+
+@if (!string.IsNullOrEmpty(_message))
+{
+    <div class="alert @(_isError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2">
+        @_message
+        <button type="button" class="btn-close" @onclick="() => _message = null"></button>
+    </div>
+}
+
+<div class="gfc-acct-card p-3 mb-3">
+    <div class="row g-3 align-items-end">
+        <div class="col-md-3">
+            <label class="form-label small fw-semibold">Bank Account</label>
+            <select class="form-select form-select-sm" @bind="_selectedBankId" @bind:after="LoadCandidatesAsync">
+                @foreach (var b in _banks)
+                {
+                    <option value="@b.BankAccountId">@b.Name (****@b.AccountNumberLast4)</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small fw-semibold">Beginning Balance</label>
+            <input class="form-control form-control-sm font-monospace" value="@BeginningBalance.ToString("C")" disabled />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small fw-semibold">Statement Ending Balance</label>
+            <input type="number" step="0.01" class="form-control form-control-sm text-end font-monospace" @bind="_statementEndingBalance" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small fw-semibold">Statement Ending Date</label>
+            <input type="date" class="form-control form-control-sm" @bind="_statementEndDate" @bind:after="LoadCandidatesAsync" />
+        </div>
+    </div>
+</div>
+
+<div class="gfc-acct-card overflow-hidden mb-3">
+    <div class="table-responsive">
+        <table class="gfc-acct-table">
+            <thead>
+                <tr>
+                    <th style="width: 44px;">Clr</th>
+                    <th>Date</th>
+                    <th>Description</th>
+                    <th>Reference</th>
+                    <th class="num-col">Amount</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (_candidates.Count == 0)
+                {
+                    <tr><td colspan="5" class="text-center text-muted p-4">No unreconciled transactions up to @_statementEndDate.ToString("MMM d, yyyy").</td></tr>
+                }
+                @foreach (var tx in _candidates)
+                {
+                    var isChecked = _clearedIds.Contains(tx.BankTransactionId);
+                    <tr style="cursor: pointer;" @onclick="() => ToggleCleared(tx.BankTransactionId)">
+                        <td><input type="checkbox" class="form-check-input" checked="@isChecked" @onchange="() => ToggleCleared(tx.BankTransactionId)" @onclick:stopPropagation="true" /></td>
+                        <td class="text-nowrap">@tx.TransactionDate.ToString("MMM d, yyyy")</td>
+                        <td class="fw-semibold">@tx.Description</td>
+                        <td class="small text-muted">@(tx.Reference ?? "—")</td>
+                        <td class="num-col fw-semibold @(tx.Amount >= 0 ? "text-success" : "text-danger")">@tx.Amount.ToString("C")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Sticky Totals Bar (UI Tweak #4) -->
+    <div class="gfc-acct-sticky-totals">
+        <div class="d-flex gap-4 align-items-center flex-wrap">
+            <div><span class="small text-muted fw-bold text-uppercase me-1">Beginning:</span><span class="fw-bold font-monospace">@BeginningBalance.ToString("C")</span></div>
+            <div><span class="small text-muted fw-bold text-uppercase me-1">Cleared (@_clearedIds.Count):</span><span class="fw-bold font-monospace">@ClearedBalance.ToString("C")</span></div>
+            <div><span class="small text-muted fw-bold text-uppercase me-1">Statement Ending:</span><span class="fw-bold font-monospace">@_statementEndingBalance.ToString("C")</span></div>
+            <div class="@(Difference == 0m ? "gfc-acct-balance-ok" : "gfc-acct-balance-bad")">
+                <i class="bi @(Difference == 0m ? "bi-check-circle-fill" : "bi-exclamation-circle-fill") me-1"></i>
+                Difference: @Difference.ToString("C")
+            </div>
+        </div>
+        <div class="d-flex align-items-center gap-3 no-print">
+            <div class="form-check mb-0">
+                <input class="form-check-input" type="checkbox" id="lockPeriodChk" @bind="_lockPeriod" />
+                <label class="form-check-label small" for="lockPeriodChk">Lock @_statementEndDate.ToString("MMM yyyy")</label>
+            </div>
+            <button type="button" class="btn btn-qbo btn-sm" disabled="@(Difference != 0m)" @onclick="FinishAsync">
+                <i class="bi bi-lock-fill me-1"></i> Finish Now
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<BankAccount> _banks = new();
+    private List<BankTransaction> _candidates = new();
+    private readonly HashSet<long> _clearedIds = new();
+    private int _selectedBankId;
+    private DateTime _statementEndDate = DateTime.Today;
+    private decimal _statementEndingBalance;
+    private bool _lockPeriod = true;
+    private bool _isError;
+    private string? _message;
+
+    private BankAccount? CurrentBank => _banks.FirstOrDefault(b => b.BankAccountId == _selectedBankId);
+    private decimal BeginningBalance => CurrentBank?.LastReconciledBalance ?? 0m;
+    private decimal ClearedBalance => BeginningBalance + _candidates.Where(t => _clearedIds.Contains(t.BankTransactionId)).Sum(t => t.Amount);
+    private decimal Difference => _statementEndingBalance - ClearedBalance;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _banks = await BankService.GetBankAccountsAsync();
+        if (_banks.Count > 0)
+        {
+            _selectedBankId = _banks[0].BankAccountId;
+            await LoadCandidatesAsync();
+        }
+    }
+
+    private async Task LoadCandidatesAsync()
+    {
+        if (_selectedBankId <= 0) return;
+        _candidates = await BankService.GetReconcileCandidatesAsync(_selectedBankId, _statementEndDate);
+        _clearedIds.Clear();
+    }
+
+    private void ToggleCleared(long id)
+    {
+        if (!_clearedIds.Add(id)) _clearedIds.Remove(id);
+    }
+
+    private async Task FinishAsync()
+    {
+        try
+        {
+            await BankService.FinalizeReconciliationAsync(_selectedBankId, _statementEndDate, _statementEndingBalance, _clearedIds.ToList(), _lockPeriod);
+            _isError = false;
+            _message = $"Reconciliation completed for {_statementEndDate:MMM d, yyyy}.";
+            _banks = await BankService.GetBankAccountsAsync();
+            await LoadCandidatesAsync();
+        }
+        catch (Exception ex) { _isError = true; _message = ex.Message; }
+    }
+}

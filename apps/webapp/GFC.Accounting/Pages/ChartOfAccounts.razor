@@ -1,0 +1,261 @@
+@page "/accounting/accounts"
+@layout AccountingLayout
+@inject IAccountingService AccountingService
+@inject NavigationManager Navigation
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h3 class="fw-bold mb-1">Chart of Accounts</h3>
+        <div class="text-muted small">Double-entry General Ledger accounts and live posted balances</div>
+    </div>
+    <div class="d-flex gap-2 no-print">
+        <div class="form-check form-switch d-flex align-items-center gap-2 me-2 mb-0">
+            <input class="form-check-input" type="checkbox" id="showInactiveSwitch" checked="@_showInactive" @onchange="OnToggleInactiveAsync" />
+            <label class="form-check-label small" for="showInactiveSwitch">Show inactive</label>
+        </div>
+        <button type="button" class="btn btn-qbo btn-sm" @onclick="OpenCreateModal">
+            <i class="bi bi-plus-lg me-1"></i> New Account
+        </button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_message))
+{
+    <div class="alert @(_isError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2" role="alert">
+        @_message
+        <button type="button" class="btn-close" @onclick="() => _message = null"></button>
+    </div>
+}
+
+<!-- Filter pills -->
+<div class="d-flex gap-2 mb-3 flex-wrap no-print">
+    <button type="button" class="btn btn-sm @(_typeFilter == null ? "btn-dark" : "btn-outline-secondary")" @onclick="() => _typeFilter = null">All</button>
+    @foreach (AccountType t in Enum.GetValues<AccountType>())
+    {
+        <button type="button" class="btn btn-sm @(_typeFilter == t ? "btn-dark" : "btn-outline-secondary")" @onclick="() => _typeFilter = t">@t</button>
+    }
+    <input type="text" class="form-control form-control-sm ms-auto" style="max-width: 240px;"
+           placeholder="Filter number or name..."
+           @bind="_filterText" @bind:event="oninput" />
+</div>
+
+<div class="gfc-acct-card overflow-hidden">
+    @if (_loading)
+    {
+        <div class="p-5 text-center"><div class="spinner-border text-success"></div></div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="gfc-acct-table">
+                <thead>
+                    <tr>
+                        <th>Number</th>
+                        <th>Account Name</th>
+                        <th>Type</th>
+                        <th>Detail Type</th>
+                        <th>Status</th>
+                        <th class="num-col">Balance</th>
+                        <th class="text-end no-print">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var acct in FilteredAccounts)
+                    {
+                        <tr>
+                            <td class="font-monospace fw-semibold">@acct.AccountNumber</td>
+                            <td class="fw-semibold">
+                                @acct.Name
+                                @if (acct.IsSystemAccount)
+                                {
+                                    <span class="badge bg-light text-muted border ms-1" style="font-size: 0.65rem;">SYSTEM</span>
+                                }
+                            </td>
+                            <td>@acct.AccountType</td>
+                            <td class="text-muted">@acct.SubType</td>
+                            <td>
+                                <span class="badge @(acct.IsActive ? "bg-success-subtle text-success" : "bg-secondary-subtle text-secondary")">
+                                    @(acct.IsActive ? "Active" : "Inactive")
+                                </span>
+                            </td>
+                            <td class="num-col fw-semibold">@acct.Balance.ToString("C")</td>
+                            <td class="text-end no-print">
+                                <button type="button" class="btn btn-sm btn-link text-decoration-none p-0 me-2" @onclick="() => OpenEditModal(acct)">
+                                    Edit
+                                </button>
+                                @if (!acct.IsSystemAccount)
+                                {
+                                    <button type="button" class="btn btn-sm btn-link text-decoration-none p-0 @(acct.IsActive ? "text-danger" : "text-success")"
+                                            @onclick="() => ToggleActiveAsync(acct)">
+                                        @(acct.IsActive ? "Deactivate" : "Restore")
+                                    </button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@if (_showModal)
+{
+    <div class="modal-backdrop fade show"></div>
+    <div class="modal d-block" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">@(_editModel.AccountId == 0 ? "New Account" : "Edit Account")</h5>
+                    <button type="button" class="btn-close" @onclick="() => _showModal = false"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-4">
+                            <label class="form-label small fw-semibold">Number</label>
+                            <input class="form-control form-control-sm" @bind="_editModel.AccountNumber" disabled="@_editModel.IsSystemAccount" />
+                        </div>
+                        <div class="col-8">
+                            <label class="form-label small fw-semibold">Account Name</label>
+                            <input class="form-control form-control-sm" @bind="_editModel.Name" />
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Type</label>
+                            <select class="form-select form-select-sm" @bind="_editModel.AccountType" disabled="@_editModel.IsSystemAccount">
+                                @foreach (AccountType t in Enum.GetValues<AccountType>())
+                                {
+                                    <option value="@t">@t</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Detail / Sub-Type</label>
+                            <input class="form-control form-control-sm" placeholder="e.g. Bank / Checking" @bind="_editModel.SubType" />
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold">Description</label>
+                            <textarea class="form-control form-control-sm" rows="2" @bind="_editModel.Description"></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _showModal = false">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-qbo" @onclick="SaveAccountAsync">Save Account</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private bool _showInactive;
+    private bool _showModal;
+    private bool _isError;
+    private string? _message;
+    private string _filterText = string.Empty;
+    private AccountType? _typeFilter;
+    private List<AccountBalanceSummary> _accounts = new();
+    private Account _editModel = new();
+
+    private IEnumerable<AccountBalanceSummary> FilteredAccounts =>
+        _accounts.Where(a =>
+            (_typeFilter == null || a.AccountType == _typeFilter) &&
+            (string.IsNullOrWhiteSpace(_filterText) ||
+             a.AccountNumber.Contains(_filterText, StringComparison.OrdinalIgnoreCase) ||
+             a.Name.Contains(_filterText, StringComparison.OrdinalIgnoreCase) ||
+             a.SubType.Contains(_filterText, StringComparison.OrdinalIgnoreCase)));
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        if (Navigation.Uri.Contains("new=1", StringComparison.OrdinalIgnoreCase))
+            OpenCreateModal();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _accounts = await AccountingService.GetChartOfAccountsAsync(_showInactive);
+        }
+        catch (Exception ex)
+        {
+            _isError = true;
+            _message = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OnToggleInactiveAsync(ChangeEventArgs e)
+    {
+        _showInactive = (bool)(e.Value ?? false);
+        await LoadAsync();
+    }
+
+    private void OpenCreateModal()
+    {
+        _editModel = new Account { AccountType = AccountType.Expense, IsActive = true };
+        _showModal = true;
+    }
+
+    private void OpenEditModal(AccountBalanceSummary acct)
+    {
+        _editModel = new Account
+        {
+            AccountId = acct.AccountId,
+            AccountNumber = acct.AccountNumber,
+            Name = acct.Name,
+            AccountType = acct.AccountType,
+            SubType = acct.SubType,
+            IsSystemAccount = acct.IsSystemAccount,
+            IsActive = acct.IsActive
+        };
+        _showModal = true;
+    }
+
+    private async Task SaveAccountAsync()
+    {
+        try
+        {
+            if (_editModel.AccountId == 0)
+            {
+                await AccountingService.CreateAccountAsync(_editModel);
+                _message = $"Account {_editModel.AccountNumber} created.";
+            }
+            else
+            {
+                await AccountingService.UpdateAccountAsync(_editModel);
+                _message = $"Account {_editModel.AccountNumber} updated.";
+            }
+            _isError = false;
+            _showModal = false;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _isError = true;
+            _message = ex.Message;
+        }
+    }
+
+    private async Task ToggleActiveAsync(AccountBalanceSummary acct)
+    {
+        try
+        {
+            await AccountingService.ToggleAccountActiveAsync(acct.AccountId, !acct.IsActive);
+            _isError = false;
+            _message = $"Account {acct.AccountNumber} {(acct.IsActive ? "deactivated" : "restored")}.";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _isError = true;
+            _message = ex.Message;
+        }
+    }
+}

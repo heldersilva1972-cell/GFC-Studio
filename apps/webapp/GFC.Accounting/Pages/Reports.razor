@@ -1,0 +1,99 @@
+@page "/accounting/reports"
+@layout AccountingLayout
+@inject IFinancialReportService ReportService
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h3 class="fw-bold mb-1">Financial Reports</h3>
+        <div class="text-muted small">Gloucester Fraternity Club &mdash; Board-ready, print-friendly statements</div>
+    </div>
+    <button type="button" class="btn btn-outline-secondary btn-sm no-print" onclick="window.print()">
+        <i class="bi bi-printer me-1"></i> Print Report
+    </button>
+</div>
+
+<div class="gfc-acct-card p-3 mb-3 no-print">
+    <div class="d-flex gap-2 align-items-end flex-wrap">
+        <button class="btn btn-sm @(_report == "pnl" ? "btn-dark" : "btn-outline-secondary")" @onclick='() => SwitchAsync("pnl")'>Profit &amp; Loss</button>
+        <button class="btn btn-sm @(_report == "bs" ? "btn-dark" : "btn-outline-secondary")" @onclick='() => SwitchAsync("bs")'>Balance Sheet</button>
+        <div class="ms-auto d-flex gap-2 align-items-end">
+            @if (_report == "pnl")
+            {
+                <div><label class="form-label small mb-0">From</label><input type="date" class="form-control form-control-sm" @bind="_fromDate" /></div>
+                <div><label class="form-label small mb-0">To</label><input type="date" class="form-control form-control-sm" @bind="_toDate" /></div>
+            }
+            else
+            {
+                <div><label class="form-label small mb-0">As Of</label><input type="date" class="form-control form-control-sm" @bind="_toDate" /></div>
+            }
+            <button class="btn btn-qbo btn-sm" @onclick="RunAsync">Run Report</button>
+        </div>
+    </div>
+</div>
+
+@if (_report == "pnl" && _pnl != null)
+{
+    <div class="gfc-acct-card p-4">
+        <div class="text-center mb-4">
+            <h5 class="fw-bold mb-0">Gloucester Fraternity Club</h5>
+            <div class="fw-semibold">Profit and Loss</div>
+            <div class="small text-muted">@_pnl.FromDate.ToString("MMM d, yyyy") &ndash; @_pnl.ToDate.ToString("MMM d, yyyy")</div>
+        </div>
+        <table class="gfc-acct-table mb-3">
+            <thead><tr><th>Account</th><th class="num-col">Amount</th></tr></thead>
+            <tbody>
+                <tr class="table-light"><td colspan="2" class="fw-bold text-uppercase small">Revenue</td></tr>
+                @foreach (var r in _pnl.RevenueLines) { <tr><td>@r.AccountNumber &mdash; @r.AccountName</td><td class="num-col">@r.Amount.ToString("C")</td></tr> }
+                <tr><td class="fw-bold">Total Revenue</td><td class="num-col fw-bold">@_pnl.TotalRevenue.ToString("C")</td></tr>
+                <tr class="table-light"><td colspan="2" class="fw-bold text-uppercase small">Expenses</td></tr>
+                @foreach (var e in _pnl.ExpenseLines) { <tr><td>@e.AccountNumber &mdash; @e.AccountName</td><td class="num-col">@e.Amount.ToString("C")</td></tr> }
+                <tr><td class="fw-bold">Total Expenses</td><td class="num-col fw-bold">@_pnl.TotalExpenses.ToString("C")</td></tr>
+                <tr class="table-success"><td class="fw-bold fs-6">Net Income</td><td class="num-col fw-bold fs-6">@_pnl.NetIncome.ToString("C")</td></tr>
+            </tbody>
+        </table>
+    </div>
+}
+else if (_report == "bs" && _bs != null)
+{
+    <div class="gfc-acct-card p-4">
+        <div class="text-center mb-4">
+            <h5 class="fw-bold mb-0">Gloucester Fraternity Club</h5>
+            <div class="fw-semibold">Balance Sheet</div>
+            <div class="small text-muted">As of @_bs.AsOfDate.ToString("MMM d, yyyy")</div>
+        </div>
+        <table class="gfc-acct-table">
+            <thead><tr><th>Account</th><th class="num-col">Balance</th></tr></thead>
+            <tbody>
+                <tr class="table-light"><td colspan="2" class="fw-bold text-uppercase small">Assets</td></tr>
+                @foreach (var a in _bs.AssetLines) { <tr><td>@a.AccountNumber &mdash; @a.AccountName</td><td class="num-col">@a.Amount.ToString("C")</td></tr> }
+                <tr><td class="fw-bold">Total Assets</td><td class="num-col fw-bold">@_bs.TotalAssets.ToString("C")</td></tr>
+                <tr class="table-light"><td colspan="2" class="fw-bold text-uppercase small">Liabilities</td></tr>
+                @foreach (var l in _bs.LiabilityLines) { <tr><td>@l.AccountNumber &mdash; @l.AccountName</td><td class="num-col">@l.Amount.ToString("C")</td></tr> }
+                <tr><td class="fw-bold">Total Liabilities</td><td class="num-col fw-bold">@_bs.TotalLiabilities.ToString("C")</td></tr>
+                <tr class="table-light"><td colspan="2" class="fw-bold text-uppercase small">Equity</td></tr>
+                @foreach (var e in _bs.EquityLines) { <tr><td>@e.AccountNumber &mdash; @e.AccountName</td><td class="num-col">@e.Amount.ToString("C")</td></tr> }
+                <tr><td>Net Income (YTD)</td><td class="num-col">@_bs.NetIncomeYtd.ToString("C")</td></tr>
+                <tr><td class="fw-bold">Total Equity</td><td class="num-col fw-bold">@_bs.TotalEquity.ToString("C")</td></tr>
+                <tr class="table-success"><td class="fw-bold">Total Liabilities &amp; Equity</td><td class="num-col fw-bold">@((_bs.TotalLiabilities + _bs.TotalEquity).ToString("C"))</td></tr>
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private string _report = "pnl";
+    private DateTime _fromDate = new(DateTime.Today.Year, 1, 1);
+    private DateTime _toDate = DateTime.Today;
+    private ProfitAndLossReport? _pnl;
+    private BalanceSheetReport? _bs;
+
+    protected override async Task OnInitializedAsync() => await RunAsync();
+
+    private async Task SwitchAsync(string r) { _report = r; await RunAsync(); }
+
+    private async Task RunAsync()
+    {
+        if (_report == "pnl") _pnl = await ReportService.GetProfitAndLossAsync(_fromDate, _toDate);
+        else _bs = await ReportService.GetBalanceSheetAsync(_toDate);
+    }
+}

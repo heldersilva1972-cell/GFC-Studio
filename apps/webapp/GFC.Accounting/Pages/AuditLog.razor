@@ -1,0 +1,81 @@
+@page "/accounting/audit"
+@layout AccountingLayout
+@inject IAccountingAuditService AuditService
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h3 class="fw-bold mb-1">Accounting Audit Log</h3>
+        <div class="text-muted small">Immutable trail of GL actions and every click-to-reveal of encrypted fields</div>
+    </div>
+</div>
+
+<div class="gfc-acct-card overflow-hidden">
+    @if (_loading)
+    {
+        <div class="p-5 text-center"><div class="spinner-border text-success"></div></div>
+    }
+    else if (!string.IsNullOrEmpty(_error))
+    {
+        <div class="alert alert-danger m-3">@_error</div>
+    }
+    else if (_logs.Count == 0)
+    {
+        <div class="p-4 text-center text-muted">No audit events recorded yet.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="gfc-acct-table">
+                <thead>
+                    <tr>
+                        <th>Timestamp (Local)</th>
+                        <th>User</th>
+                        <th>Action</th>
+                        <th>Entity</th>
+                        <th>Details</th>
+                        <th>IP Address</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var log in _logs)
+                    {
+                        <tr>
+                            <td class="font-monospace small">@log.TimestampUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</td>
+                            <td class="fw-semibold">@log.Username <span class="text-muted small">(#@log.UserId)</span></td>
+                            <td>
+                                <span class="badge @(log.Action == "REVEAL_SENSITIVE" ? "bg-warning-subtle text-warning-emphasis" : "bg-light text-dark border")">
+                                    @log.Action
+                                </span>
+                            </td>
+                            <td class="small font-monospace">@log.EntityType #@log.EntityId</td>
+                            <td class="small">@log.Details</td>
+                            <td class="font-monospace small text-muted">@(log.IpAddress ?? "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private bool _loading = true;
+    private string? _error;
+    private List<AccountingAuditLog> _logs = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _logs = await AuditService.GetRecentAsync(150);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

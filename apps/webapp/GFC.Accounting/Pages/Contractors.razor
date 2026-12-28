@@ -1,0 +1,136 @@
+@page "/accounting/contractors"
+@layout AccountingLayout
+@inject IContractorService ContractorService
+@inject IAccountingService AccountingService
+@inject ITaxCenterService TaxCenterService
+@inject IJSRuntime JS
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h3 class="fw-bold mb-1">1099 Contractors</h3>
+        <div class="text-muted small">AES-GCM encrypted TINs &amp; bank numbers with YTD $600 1099-NEC threshold tracking</div>
+    </div>
+    <button class="btn btn-qbo btn-sm no-print" @onclick="() => _showModal = true"><i class="bi bi-person-plus me-1"></i> New Contractor</button>
+</div>
+
+@if (!string.IsNullOrEmpty(_message))
+{
+    <div class="alert @(_isError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2">@_message <button type="button" class="btn-close" @onclick="() => _message = null"></button></div>
+}
+
+<div class="gfc-acct-card overflow-hidden">
+    <div class="table-responsive">
+        <table class="gfc-acct-table">
+            <thead><tr><th>Contractor</th><th>TIN (Encrypted)</th><th class="num-col">YTD Paid (@_taxYear)</th><th>1099-NEC Status</th><th class="text-end no-print">Actions</th></tr></thead>
+            <tbody>
+                @if (_contractors.Count == 0) { <tr><td colspan="5" class="text-center text-muted p-4">No contractors added yet.</td></tr> }
+                @foreach (var c in _contractors)
+                {
+                    <tr>
+                        <td><div class="fw-semibold">@c.Name</div><div class="small text-muted">@(c.BusinessName ?? c.Email)</div></td>
+                        <td><MaskedReveal EncryptedValue="@(c.EncryptedTin ?? "")" EntityType="Contractor" EntityId="@c.ContractorId.ToString()" FieldName="TIN" /></td>
+                        <td class="num-col fw-semibold">@c.YtdPayments.ToString("C")</td>
+                        <td>
+                            <span class="badge @(c.Meets1099Threshold ? "bg-warning-subtle text-warning-emphasis" : "bg-light text-muted border")">
+                                @(c.Meets1099Threshold ? "1099-NEC Required ($600+)" : "Under $600")
+                            </span>
+                        </td>
+                        <td class="text-end no-print">
+                            <button class="btn btn-sm btn-link text-success p-0 me-2 text-decoration-none" @onclick="() => OpenPayModal(c)">Pay</button>
+                            <button class="btn btn-sm btn-link p-0 text-decoration-none" @onclick="() => Download1099Async(c)">1099-NEC PDF</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@if (_showModal)
+{
+    <div class="modal-backdrop fade show"></div>
+    <div class="modal d-block"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title fw-bold">New 1099 Contractor</h5><button class="btn-close" @onclick="() => _showModal = false"></button></div>
+        <div class="modal-body row g-2">
+            <div class="col-6"><label class="form-label small fw-semibold">Name</label><input class="form-control form-control-sm" @bind="_new.Name" /></div>
+            <div class="col-6"><label class="form-label small fw-semibold">Business Name</label><input class="form-control form-control-sm" @bind="_new.BusinessName" /></div>
+            <div class="col-6"><label class="form-label small fw-semibold">Email</label><input class="form-control form-control-sm" @bind="_new.Email" /></div>
+            <div class="col-6"><label class="form-label small fw-semibold">TIN / SSN / EIN (encrypted)</label><input class="form-control form-control-sm" placeholder="XX-XXXXXXX" @bind="_plainTin" /></div>
+            <div class="col-6"><label class="form-label small fw-semibold">Routing # (optional)</label><input class="form-control form-control-sm" @bind="_plainRouting" /></div>
+            <div class="col-6"><label class="form-label small fw-semibold">Account # (optional)</label><input class="form-control form-control-sm" @bind="_plainAccount" /></div>
+        </div>
+        <div class="modal-footer"><button class="btn btn-sm btn-outline-secondary" @onclick="() => _showModal = false">Cancel</button><button class="btn btn-sm btn-qbo" @onclick="SaveAsync">Save Contractor</button></div>
+    </div></div></div>
+}
+
+@if (_payTarget != null)
+{
+    <div class="modal-backdrop fade show"></div>
+    <div class="modal d-block"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title fw-bold">Pay @_payTarget.Name</h5><button class="btn-close" @onclick="() => _payTarget = null"></button></div>
+        <div class="modal-body row g-2">
+            <div class="col-6"><label class="form-label small fw-semibold">Amount</label><input type="number" step="0.01" class="form-control form-control-sm text-end" @bind="_payAmount" /></div>
+            <div class="col-6"><label class="form-label small fw-semibold">Date</label><input type="date" class="form-control form-control-sm" @bind="_payDate" /></div>
+            <div class="col-12"><label class="form-label small fw-semibold">Pay From Bank Account</label><select class="form-select form-select-sm" @bind="_bankGlId">@foreach (var a in _accounts.Where(x => x.AccountType == AccountType.Asset)) { <option value="@a.AccountId">@a.AccountNumber - @a.Name</option> }</select></div>
+            <div class="col-12"><label class="form-label small fw-semibold">Description</label><input class="form-control form-control-sm" @bind="_payDesc" /></div>
+        </div>
+        <div class="modal-footer"><button class="btn btn-sm btn-outline-secondary" @onclick="() => _payTarget = null">Cancel</button><button class="btn btn-sm btn-qbo" @onclick="PayAsync">Record &amp; Post Payment</button></div>
+    </div></div></div>
+}
+
+@code {
+    private int _taxYear = DateTime.Today.Year;
+    private List<ContractorYtdSummary> _contractors = new();
+    private List<AccountBalanceSummary> _accounts = new();
+    private Contractor _new = new();
+    private string? _plainTin, _plainRouting, _plainAccount;
+    private ContractorYtdSummary? _payTarget;
+    private decimal _payAmount;
+    private DateTime _payDate = DateTime.Today;
+    private int _bankGlId;
+    private string _payDesc = string.Empty;
+    private bool _showModal, _isError;
+    private string? _message;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _contractors = await ContractorService.GetContractorsYtdAsync(_taxYear);
+        _accounts = await AccountingService.GetChartOfAccountsAsync();
+        _bankGlId = _accounts.FirstOrDefault(a => a.AccountNumber == "1000")?.AccountId ?? 0;
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            await ContractorService.SaveContractorAsync(_new, _plainTin, _plainRouting, _plainAccount);
+            _new = new(); _plainTin = _plainRouting = _plainAccount = null;
+            _showModal = false; _isError = false; _message = "Contractor saved with encrypted TIN.";
+            await LoadAsync();
+        }
+        catch (Exception ex) { _isError = true; _message = ex.Message; }
+    }
+
+    private void OpenPayModal(ContractorYtdSummary c) { _payTarget = c; _payAmount = 0; _payDate = DateTime.Today; _payDesc = string.Empty; }
+
+    private async Task PayAsync()
+    {
+        if (_payTarget == null) return;
+        try
+        {
+            await ContractorService.RecordPaymentAsync(new ContractorPayment { ContractorId = _payTarget.ContractorId, Amount = _payAmount, PaymentDate = _payDate, Description = _payDesc }, _bankGlId);
+            _payTarget = null; _isError = false; _message = "Contractor payment posted.";
+            await LoadAsync();
+        }
+        catch (Exception ex) { _isError = true; _message = ex.Message; }
+    }
+
+    private async Task Download1099Async(ContractorYtdSummary c)
+    {
+        var pdf = await TaxCenterService.Generate1099NecPdfAsync(c.ContractorId, _taxYear);
+        var b64 = Convert.ToBase64String(pdf);
+        await JS.InvokeVoidAsync("eval", $"var a=document.createElement('a');a.href='data:application/pdf;base64,{b64}';a.download='1099-NEC-{c.ContractorId}-{_taxYear}.pdf';a.click();");
+    }
+}

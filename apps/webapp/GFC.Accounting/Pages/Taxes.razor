@@ -1,0 +1,144 @@
+@page "/accounting/taxes"
+@layout AccountingLayout
+@inject ITaxCenterService TaxCenterService
+@inject IPayrollService PayrollService
+@inject IJSRuntime JS
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h3 class="fw-bold mb-1">Payroll Tax Center</h3>
+        <div class="text-muted small">Federal 941/940 &bull; Massachusetts M-941, PFML, DUA SUI &bull; EFW2 &amp; Playwright Prep Exports</div>
+    </div>
+    <div class="d-flex gap-2 align-items-center no-print">
+        <select class="form-select form-select-sm" style="width: 90px;" @bind="_year" @bind:after="LoadAsync">
+            <option value="@(DateTime.Today.Year - 1)">@(DateTime.Today.Year - 1)</option>
+            <option value="@DateTime.Today.Year">@DateTime.Today.Year</option>
+        </select>
+        <select class="form-select form-select-sm" style="width: 85px;" @bind="_quarter" @bind:after="LoadAsync">
+            <option value="1">Q1</option><option value="2">Q2</option><option value="3">Q3</option><option value="4">Q4</option>
+        </select>
+        <button class="btn btn-outline-secondary btn-sm" @onclick="DownloadEfw2Async">Export EFW2</button>
+    </div>
+</div>
+
+@if (_summary != null)
+{
+    <div class="gfc-acct-kpi-grid mb-4">
+        <div class="gfc-acct-card gfc-acct-kpi">
+            <div class="gfc-acct-kpi__label">Federal Form 941</div>
+            <div class="gfc-acct-kpi__value">@_summary.Total941Liability.ToString("C")</div>
+            <div class="gfc-acct-kpi__sub">FIT @_summary.FederalWithholding941.ToString("C") &bull; SS @_summary.SocialSecurity941.ToString("C") &bull; Med @_summary.Medicare941.ToString("C")</div>
+        </div>
+        <div class="gfc-acct-card gfc-acct-kpi">
+            <div class="gfc-acct-kpi__label">MA Form M-941 (5%)</div>
+            <div class="gfc-acct-kpi__value">@_summary.MaWithholdingM941.ToString("C")</div>
+            <div class="gfc-acct-kpi__sub">Gross Wages: @_summary.GrossWages.ToString("C")</div>
+        </div>
+        <div class="gfc-acct-card gfc-acct-kpi">
+            <div class="gfc-acct-kpi__label">MA PFML (EE + ER)</div>
+            <div class="gfc-acct-kpi__value">@_summary.TotalMaPfml.ToString("C")</div>
+            <div class="gfc-acct-kpi__sub">EE @_summary.MaPfmlEmployee.ToString("C") &bull; ER @_summary.MaPfmlEmployer.ToString("C")</div>
+        </div>
+        <div class="gfc-acct-card gfc-acct-kpi">
+            <div class="gfc-acct-kpi__label">DUA SUI / FUTA 940</div>
+            <div class="gfc-acct-kpi__value">@_summary.MaDuaSuiLiability.ToString("C") / @_summary.Futa940Liability.ToString("C")</div>
+            <div class="gfc-acct-kpi__sub">Based on @_summary.RunCount posted payroll run(s)</div>
+        </div>
+    </div>
+}
+
+<!-- Playwright Prep Hooks & Status Tracking -->
+<div class="gfc-acct-card overflow-hidden mb-4">
+    <div class="p-3 border-bottom fw-bold">Portal Prep &amp; Filing Tracker (EFTPS / MassTaxConnect / DUA)</div>
+    <table class="gfc-acct-table">
+        <thead><tr><th>Portal</th><th>Form</th><th>Period</th><th>Status</th><th class="text-end no-print">Actions</th></tr></thead>
+        <tbody>
+            @foreach (var item in _forms)
+            {
+                var status = _statuses.FirstOrDefault(s => s.Portal == item.Portal && s.FormCode == item.Form && s.Quarter == _quarter)?.Status ?? TaxFilingStatusState.NotStarted;
+                <tr>
+                    <td class="fw-semibold">@item.Portal</td>
+                    <td class="font-monospace">@item.Form</td>
+                    <td>Q@_quarter @_year</td>
+                    <td>
+                        <span class="badge @(status == TaxFilingStatusState.Filed ? "bg-success-subtle text-success" : status == TaxFilingStatusState.PreFilled ? "bg-primary-subtle text-primary" : "bg-secondary-subtle text-secondary")">
+                            @status
+                        </span>
+                    </td>
+                    <td class="text-end no-print">
+                        <button class="btn btn-sm btn-link p-0 me-2 text-decoration-none" @onclick="() => ExportPrepJsonAsync(item.Portal, item.Form)">JSON Prep</button>
+                        <button class="btn btn-sm btn-link p-0 me-2 text-decoration-none" @onclick="() => SetStatusAsync(item.Portal, item.Form, TaxFilingStatusState.PreFilled)">Mark Pre-Filled</button>
+                        <button class="btn btn-sm btn-link text-success p-0 text-decoration-none" @onclick="() => SetStatusAsync(item.Portal, item.Form, TaxFilingStatusState.Filed)">Mark Filed</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+<!-- Versioned Tax Rates Table -->
+<div class="gfc-acct-card overflow-hidden">
+    <div class="p-3 border-bottom fw-bold">Versioned Tax Rates (Effective-Dated)</div>
+    <table class="gfc-acct-table">
+        <thead><tr><th>Jurisdiction</th><th>Code</th><th>Description</th><th class="num-col">Rate</th><th class="num-col">Wage Cap</th><th>Effective</th></tr></thead>
+        <tbody>
+            @foreach (var r in _rates)
+            {
+                <tr>
+                    <td>@r.Jurisdiction</td>
+                    <td class="font-monospace small">@r.TaxCode</td>
+                    <td>@r.DisplayName</td>
+                    <td class="num-col fw-semibold">@r.Rate.ToString("P4")</td>
+                    <td class="num-col">@(r.AnnualWageCap?.ToString("C0") ?? "No cap")</td>
+                    <td class="small">@r.EffectiveFrom.ToString("yyyy-MM-dd")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    private int _year = DateTime.Today.Year;
+    private int _quarter = ((DateTime.Today.Month - 1) / 3) + 1;
+    private QuarterlyTaxSummary? _summary;
+    private List<TaxFilingStatus> _statuses = new();
+    private List<TaxRate> _rates = new();
+
+    private readonly (string Portal, string Form)[] _forms =
+    {
+        ("EFTPS", "941"),
+        ("EFTPS", "940"),
+        ("MassTaxConnect", "M-941"),
+        ("MassTaxConnect", "PFML"),
+        ("DUA", "SUI")
+    };
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _summary = await TaxCenterService.GetQuarterlySummaryAsync(_year, _quarter);
+        _statuses = await TaxCenterService.GetFilingStatusesAsync(_year);
+        _rates = await PayrollService.GetTaxRatesAsync();
+    }
+
+    private async Task SetStatusAsync(string portal, string form, TaxFilingStatusState state)
+    {
+        await TaxCenterService.UpdateFilingStatusAsync(portal, form, _year, _quarter, state, 0m, null);
+        await LoadAsync();
+    }
+
+    private async Task ExportPrepJsonAsync(string portal, string form)
+    {
+        var json = await TaxCenterService.ExportPlaywrightPrepJsonAsync(portal, form, _year, _quarter);
+        var b64 = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(json));
+        await JS.InvokeVoidAsync("eval", $"var a=document.createElement('a');a.href='data:application/json;base64,{b64}';a.download='{portal}-{form}-Q{_quarter}-{_year}.json';a.click();");
+    }
+
+    private async Task DownloadEfw2Async()
+    {
+        var efw2 = await TaxCenterService.ExportEfw2Async(_year, "040000000", "Gloucester Fraternity Club");
+        var b64 = Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes(efw2));
+        await JS.InvokeVoidAsync("eval", $"var a=document.createElement('a');a.href='data:text/plain;base64,{b64}';a.download='EFW2-{_year}.txt';a.click();");
+    }
+}

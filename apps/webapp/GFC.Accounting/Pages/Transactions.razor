@@ -1,0 +1,230 @@
+@page "/accounting/transactions"
+@layout AccountingLayout
+@inject IBankAndReconcileService BankService
+@inject IAccountingService AccountingService
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h3 class="fw-bold mb-1">Bank Transactions</h3>
+        <div class="text-muted small">Import bank CSV statements and categorize transactions straight to the General Ledger</div>
+    </div>
+    <div class="d-flex gap-2 no-print">
+        <select class="form-select form-select-sm" style="width: 220px;" @bind="_selectedBankId" @bind:after="LoadTransactionsAsync">
+            @foreach (var b in _banks)
+            {
+                <option value="@b.BankAccountId">@b.Name (****@b.AccountNumberLast4)</option>
+            }
+        </select>
+        <button type="button" class="btn btn-qbo btn-sm" @onclick="() => _showImport = !_showImport">
+            <i class="bi bi-upload me-1"></i> Import CSV
+        </button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_message))
+{
+    <div class="alert @(_isError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2">
+        @_message
+        <button type="button" class="btn-close" @onclick="() => _message = null"></button>
+    </div>
+}
+
+@if (_showImport)
+{
+    <div class="gfc-acct-card p-3 mb-3">
+        <div class="fw-semibold mb-1">Import CSV (Format: <code>Date,Description,Amount,Reference</code>)</div>
+        <div class="small text-muted mb-2">Positive amounts = deposits, negative amounts = withdrawals. Duplicate rows are automatically skipped.</div>
+        <InputFile OnChange="OnFileSelectedAsync" accept=".csv,.txt" class="form-control form-control-sm mb-2" style="max-width: 360px;" />
+        <textarea class="form-control form-control-sm font-monospace mb-2" rows="4"
+                  placeholder="2026-12-01,Bar Supply Co,-425.50,CHK-1042"
+                  @bind="_csvText"></textarea>
+        <button type="button" class="btn btn-qbo btn-sm" @onclick="ImportCsvTextAsync">Import Transactions</button>
+    </div>
+}
+
+<div class="row g-3">
+    <!-- Left pane: Imported Transactions -->
+    <div class="col-lg-8">
+        <div class="gfc-acct-card overflow-hidden">
+            <div class="p-2 border-bottom bg-light d-flex gap-2">
+                <button type="button" class="btn btn-sm @(_statusFilter == null ? "btn-dark" : "btn-outline-secondary")" @onclick="() => SetFilterAsync(null)">All</button>
+                <button type="button" class="btn btn-sm @(_statusFilter == BankTransactionMatchStatus.Unmatched ? "btn-dark" : "btn-outline-secondary")" @onclick="() => SetFilterAsync(BankTransactionMatchStatus.Unmatched)">For Review</button>
+                <button type="button" class="btn btn-sm @(_statusFilter == BankTransactionMatchStatus.Categorized ? "btn-dark" : "btn-outline-secondary")" @onclick="() => SetFilterAsync(BankTransactionMatchStatus.Categorized)">Categorized</button>
+                <button type="button" class="btn btn-sm @(_statusFilter == BankTransactionMatchStatus.Excluded ? "btn-dark" : "btn-outline-secondary")" @onclick="() => SetFilterAsync(BankTransactionMatchStatus.Excluded)">Excluded</button>
+            </div>
+            <div class="table-responsive">
+                <table class="gfc-acct-table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Description</th>
+                            <th class="num-col">Amount</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_transactions.Count == 0)
+                        {
+                            <tr><td colspan="4" class="text-center text-muted p-4">No transactions found.</td></tr>
+                        }
+                        @foreach (var tx in _transactions)
+                        {
+                            var isSelected = _selectedTx?.BankTransactionId == tx.BankTransactionId;
+                            <tr style="cursor: pointer; @(isSelected ? "background:#edf7eb;" : "")" @onclick="() => SelectTx(tx)">
+                                <td class="text-nowrap">@tx.TransactionDate.ToString("MMM d, yyyy")</td>
+                                <td>
+                                    <div class="fw-semibold">@tx.Description</div>
+                                    @if (tx.CategorizedAccount != null)
+                                    {
+                                        <div class="small text-muted">@tx.CategorizedAccount.AccountNumber &mdash; @tx.CategorizedAccount.Name</div>
+                                    }
+                                </td>
+                                <td class="num-col fw-semibold @(tx.Amount >= 0 ? "text-success" : "text-danger")">@tx.Amount.ToString("C")</td>
+                                <td>
+                                    <span class="badge @(tx.IsReconciled ? "bg-primary-subtle text-primary" : tx.MatchStatus == BankTransactionMatchStatus.Categorized ? "bg-success-subtle text-success" : tx.MatchStatus == BankTransactionMatchStatus.Excluded ? "bg-secondary-subtle text-secondary" : "bg-warning-subtle text-warning-emphasis")">
+                                        @(tx.IsReconciled ? "Reconciled" : tx.MatchStatus.ToString())
+                                    </span>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right pane: Split-Screen Categorization -->
+    <div class="col-lg-4">
+        <div class="gfc-acct-card p-3">
+            <h6 class="fw-bold mb-2">Categorize &amp; Match</h6>
+            @if (_selectedTx == null)
+            {
+                <div class="text-muted small py-4 text-center">Select a bank transaction on the left to categorize and post to the General Ledger.</div>
+            }
+            else
+            {
+                <div class="mb-2">
+                    <div class="small text-muted">Transaction</div>
+                    <div class="fw-bold">@_selectedTx.Description</div>
+                    <div class="font-monospace @(_selectedTx.Amount >= 0 ? "text-success" : "text-danger") fw-bold fs-5">@_selectedTx.Amount.ToString("C")</div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Offset Account</label>
+                    <select class="form-select form-select-sm" @bind="_offsetAccountId">
+                        <option value="0">-- Choose account --</option>
+                        @foreach (var acct in _glAccounts)
+                        {
+                            <option value="@acct.AccountId">@acct.AccountNumber &mdash; @acct.Name (@acct.AccountType)</option>
+                        }
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Memo (Optional)</label>
+                    <input class="form-control form-control-sm" @bind="_memo" />
+                </div>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-qbo btn-sm flex-grow-1"
+                            disabled="@(_selectedTx.MatchStatus == BankTransactionMatchStatus.Categorized || _selectedTx.IsReconciled || _offsetAccountId <= 0)"
+                            @onclick="CategorizeAsync">
+                        Add &amp; Post
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm"
+                            disabled="@_selectedTx.IsReconciled"
+                            @onclick="ToggleExcludeAsync">
+                        @(_selectedTx.MatchStatus == BankTransactionMatchStatus.Excluded ? "Restore" : "Exclude")
+                    </button>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<BankAccount> _banks = new();
+    private List<BankTransaction> _transactions = new();
+    private List<AccountBalanceSummary> _glAccounts = new();
+    private int _selectedBankId;
+    private BankTransactionMatchStatus? _statusFilter = BankTransactionMatchStatus.Unmatched;
+    private BankTransaction? _selectedTx;
+    private int _offsetAccountId;
+    private string _memo = string.Empty;
+    private bool _showImport;
+    private string _csvText = string.Empty;
+    private bool _isError;
+    private string? _message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _banks = await BankService.GetBankAccountsAsync();
+        _glAccounts = await AccountingService.GetChartOfAccountsAsync();
+        if (_banks.Count > 0)
+        {
+            _selectedBankId = _banks[0].BankAccountId;
+            await LoadTransactionsAsync();
+        }
+    }
+
+    private async Task LoadTransactionsAsync()
+    {
+        if (_selectedBankId <= 0) return;
+        _transactions = await BankService.GetTransactionsAsync(_selectedBankId, _statusFilter);
+    }
+
+    private async Task SetFilterAsync(BankTransactionMatchStatus? status)
+    {
+        _statusFilter = status;
+        _selectedTx = null;
+        await LoadTransactionsAsync();
+    }
+
+    private void SelectTx(BankTransaction tx)
+    {
+        _selectedTx = tx;
+        _offsetAccountId = tx.CategorizedAccountId ?? 0;
+        _memo = tx.Description;
+    }
+
+    private async Task OnFileSelectedAsync(InputFileChangeEventArgs e)
+    {
+        using var stream = e.File.OpenReadStream(5 * 1024 * 1024);
+        using var reader = new StreamReader(stream);
+        _csvText = await reader.ReadToEndAsync();
+    }
+
+    private async Task ImportCsvTextAsync()
+    {
+        try
+        {
+            var count = await BankService.ImportCsvAsync(_selectedBankId, _csvText);
+            _isError = false;
+            _message = $"Imported {count} new transaction(s).";
+            _csvText = string.Empty;
+            _showImport = false;
+            await LoadTransactionsAsync();
+        }
+        catch (Exception ex) { _isError = true; _message = ex.Message; }
+    }
+
+    private async Task CategorizeAsync()
+    {
+        if (_selectedTx == null) return;
+        try
+        {
+            await BankService.CategorizeAndPostAsync(_selectedTx.BankTransactionId, _offsetAccountId, _memo);
+            _isError = false;
+            _message = "Transaction categorized and posted to General Ledger.";
+            _selectedTx = null;
+            await LoadTransactionsAsync();
+        }
+        catch (Exception ex) { _isError = true; _message = ex.Message; }
+    }
+
+    private async Task ToggleExcludeAsync()
+    {
+        if (_selectedTx == null) return;
+        var exclude = _selectedTx.MatchStatus != BankTransactionMatchStatus.Excluded;
+        await BankService.SetExcludedAsync(_selectedTx.BankTransactionId, exclude);
+        _selectedTx = null;
+        await LoadTransactionsAsync();
+    }
+}

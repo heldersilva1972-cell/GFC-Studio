@@ -1,4 +1,5 @@
 // [MODIFIED]
+using GFC.Accounting;
 using GFC.BlazorServer.Auth;
 using GFC.BlazorServer.Components;
 using GFC.BlazorServer.Configuration;
@@ -203,6 +204,8 @@ public class Program
             }
         }));
         builder.Services.AddScoped<GfcDbContext>(p => p.GetRequiredService<IDbContextFactory<GfcDbContext>>().CreateDbContext());
+        builder.Services.AddGfcAccounting(efConnectionString, builder.Configuration);
+        builder.Services.AddScoped<GFC.Accounting.Services.Time.IHoursImportSource, GfcWebAppHoursImportSource>();
 
         // BEGIN ProtocolCapture feature wiring
         // Delete the following line (and the ProtocolCapture folder) to remove the feature.
@@ -1311,6 +1314,13 @@ builder.Services.AddScoped<ISecurityNotificationService, SecurityNotificationSer
                             BEGIN
                                 INSERT INTO AppPages (PageName, PageRoute, Description, Category, RequiresAdmin, IsActive, DisplayOrder)
                                 VALUES ('Deposits', '/finance/deposits', 'Shift sales deposits, Z-report category totals, payouts, and lottery envelope drops', 'FINANCE', 0, 1, 16);
+                            END
+
+                            -- Register single Accounting & Payroll permission gate under FINANCE category
+                            IF NOT EXISTS (SELECT * FROM AppPages WHERE PageRoute = '/accounting')
+                            BEGIN
+                                INSERT INTO AppPages (PageName, PageRoute, Description, Category, RequiresAdmin, IsActive, DisplayOrder)
+                                VALUES ('Accounting & Payroll', '/accounting', 'Self-hosted accounting, payroll, A/P, A/R, reconciliation, and tax center', 'FINANCE', 0, 1, 20);
                             END
 
                             -- Cleanup legacy GFC Connect placeholders

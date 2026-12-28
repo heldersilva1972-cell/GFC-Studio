@@ -1,0 +1,294 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject IAccountingPermissionGuard PermissionGuard
+@inject AccountingUiState UiState
+@inject NavigationManager Navigation
+
+<link rel="stylesheet" href="_content/GFC.Accounting/css/accounting.css" />
+
+@if (_checkingAccess)
+{
+    <div class="gfc-acct-shell align-items-center justify-content-center">
+        <div class="text-center">
+            <div class="spinner-border text-success mb-2" role="status"></div>
+            <div class="text-muted small">Verifying Accounting &amp; Payroll permissions...</div>
+        </div>
+    </div>
+}
+else if (!_hasAccess)
+{
+    <div class="gfc-acct-shell">
+        <div class="gfc-acct-card gfc-acct-denied">
+            <div class="mb-3">
+                <i class="bi bi-shield-lock-fill text-danger" style="font-size: 2.75rem;"></i>
+            </div>
+            <h4 class="fw-bold mb-2">Access Denied</h4>
+            <p class="text-muted mb-4">
+                Your account does not have the <strong>Accounting &amp; Payroll</strong> (<code>/accounting</code>) permission enabled.
+                Ask an administrator to grant access in <em>Users / Workstations &rarr; Page Access Permissions</em>.
+            </p>
+            <a href="/" class="btn btn-outline-secondary">
+                <i class="bi bi-arrow-left me-1"></i> Back to GFC
+            </a>
+        </div>
+    </div>
+}
+else
+{
+    <div class="gfc-acct-shell @(UiState.CompactDensity ? "gfc-acct-density-compact" : "")">
+        <!-- Dark Slate/Charcoal Sidebar -->
+        <aside class="gfc-acct-sidebar">
+            <div class="gfc-acct-brand">
+                <span class="gfc-acct-brand__icon">G</span>
+                <div>
+                    <div class="gfc-acct-brand__title">GFC Accounting</div>
+                    <div class="gfc-acct-brand__sub">Gloucester Fraternity Club</div>
+                </div>
+            </div>
+
+            <div class="gfc-acct-new-wrap">
+                <button type="button" class="gfc-acct-new-btn" @onclick="UiState.OpenNewDrawer">
+                    <i class="bi bi-plus-lg"></i>
+                    <span>New</span>
+                </button>
+            </div>
+
+            <nav class="gfc-acct-nav">
+                <NavLink href="/accounting" Match="NavLinkMatch.All" class="gfc-acct-nav-link">
+                    <i class="bi bi-speedometer2"></i>
+                    <span>Dashboard</span>
+                </NavLink>
+
+                <!-- Bookkeeping -->
+                <button type="button" class="gfc-acct-nav-group__btn" @onclick='() => ToggleGroup("bookkeeping")'>
+                    <span>Bookkeeping</span>
+                    <i class="bi @(_openGroups.Contains("bookkeeping") ? "bi-chevron-down" : "bi-chevron-right")"></i>
+                </button>
+                @if (_openGroups.Contains("bookkeeping"))
+                {
+                    <NavLink href="/accounting/accounts" class="gfc-acct-nav-link">
+                        <i class="bi bi-list-columns-reverse"></i>
+                        <span>Chart of Accounts</span>
+                    </NavLink>
+                    <NavLink href="/accounting/journal" class="gfc-acct-nav-link">
+                        <i class="bi bi-journal-text"></i>
+                        <span>Journal Entries</span>
+                    </NavLink>
+                    <NavLink href="/accounting/transactions" class="gfc-acct-nav-link">
+                        <i class="bi bi-bank"></i>
+                        <span>Transactions</span>
+                    </NavLink>
+                    <NavLink href="/accounting/reconcile" class="gfc-acct-nav-link">
+                        <i class="bi bi-check2-square"></i>
+                        <span>Reconcile</span>
+                    </NavLink>
+                }
+
+                <!-- Payroll -->
+                <button type="button" class="gfc-acct-nav-group__btn" @onclick='() => ToggleGroup("payroll")'>
+                    <span>Payroll &amp; Time</span>
+                    <i class="bi @(_openGroups.Contains("payroll") ? "bi-chevron-down" : "bi-chevron-right")"></i>
+                </button>
+                @if (_openGroups.Contains("payroll"))
+                {
+                    <NavLink href="/accounting/payroll/run" class="gfc-acct-nav-link">
+                        <i class="bi bi-cash-stack"></i>
+                        <span>Run Payroll</span>
+                    </NavLink>
+                    <NavLink href="/accounting/contractors" class="gfc-acct-nav-link">
+                        <i class="bi bi-person-lines-fill"></i>
+                        <span>1099 Contractors</span>
+                    </NavLink>
+                    <NavLink href="/accounting/time" class="gfc-acct-nav-link">
+                        <i class="bi bi-clock-history"></i>
+                        <span>Time &amp; PTO</span>
+                    </NavLink>
+                }
+
+                <!-- Vendors / A/P -->
+                <button type="button" class="gfc-acct-nav-group__btn" @onclick='() => ToggleGroup("ap")'>
+                    <span>Vendors / A/P</span>
+                    <i class="bi @(_openGroups.Contains("ap") ? "bi-chevron-down" : "bi-chevron-right")"></i>
+                </button>
+                @if (_openGroups.Contains("ap"))
+                {
+                    <NavLink href="/accounting/vendors" class="gfc-acct-nav-link">
+                        <i class="bi bi-receipt"></i>
+                        <span>Vendors &amp; Bills</span>
+                    </NavLink>
+                }
+
+                <!-- Customers / A/R -->
+                <button type="button" class="gfc-acct-nav-group__btn" @onclick='() => ToggleGroup("ar")'>
+                    <span>Customers / A/R</span>
+                    <i class="bi @(_openGroups.Contains("ar") ? "bi-chevron-down" : "bi-chevron-right")"></i>
+                </button>
+                @if (_openGroups.Contains("ar"))
+                {
+                    <NavLink href="/accounting/invoices" class="gfc-acct-nav-link">
+                        <i class="bi bi-file-earmark-text"></i>
+                        <span>Invoices</span>
+                    </NavLink>
+                }
+
+                <!-- Reports & Taxes -->
+                <button type="button" class="gfc-acct-nav-group__btn" @onclick='() => ToggleGroup("reports")'>
+                    <span>Reports &amp; Taxes</span>
+                    <i class="bi @(_openGroups.Contains("reports") ? "bi-chevron-down" : "bi-chevron-right")"></i>
+                </button>
+                @if (_openGroups.Contains("reports"))
+                {
+                    <NavLink href="/accounting/reports" class="gfc-acct-nav-link">
+                        <i class="bi bi-bar-chart-line"></i>
+                        <span>Reports</span>
+                    </NavLink>
+                    <NavLink href="/accounting/taxes" class="gfc-acct-nav-link">
+                        <i class="bi bi-building-check"></i>
+                        <span>Payroll Taxes</span>
+                    </NavLink>
+                    <NavLink href="/accounting/audit" class="gfc-acct-nav-link">
+                        <i class="bi bi-shield-check"></i>
+                        <span>Audit Log</span>
+                    </NavLink>
+                }
+            </nav>
+
+            <div class="gfc-acct-sidebar-footer">
+                <a href="/" class="gfc-acct-nav-link">
+                    <i class="bi bi-box-arrow-left"></i>
+                    <span>Back to GFC</span>
+                </a>
+            </div>
+        </aside>
+
+        <!-- Main Workspace -->
+        <div class="gfc-acct-main">
+            <header class="gfc-acct-topbar">
+                <div class="gfc-acct-search">
+                    <i class="bi bi-search"></i>
+                    <input type="text"
+                           placeholder="Search accounts, journal entries, memos, or amounts..."
+                           value="@UiState.SearchQuery"
+                           @oninput="OnSearchInput" />
+                </div>
+
+                <div class="gfc-acct-topbar-meta">
+                    <span class="gfc-acct-period-badge">
+                        <i class="bi bi-calendar-range me-1"></i>
+                        Pay Period: @UiState.ActivePayPeriodLabel
+                    </span>
+
+                    <button type="button"
+                            class="btn btn-sm @(UiState.CompactDensity ? "btn-dark" : "btn-outline-secondary")"
+                            title="Switch between comfortable and compact accountant table rows"
+                            @onclick="UiState.ToggleDensity">
+                        <i class="bi bi-layout-text-window-reverse me-1"></i>
+                        @(UiState.CompactDensity ? "Compact" : "Comfortable")
+                    </button>
+
+                    <button type="button"
+                            class="btn btn-sm btn-outline-secondary"
+                            title="Print current view (hides sidebar and top bar)"
+                            onclick="window.print()">
+                        <i class="bi bi-printer"></i>
+                    </button>
+
+                    <span class="small text-muted d-none d-md-inline">
+                        <i class="bi bi-person-circle me-1"></i>@_username
+                    </span>
+                </div>
+            </header>
+
+            <main class="gfc-acct-content">
+                @Body
+            </main>
+        </div>
+
+        <!-- + New Quick-Create Drawer -->
+        @if (UiState.IsNewDrawerOpen)
+        {
+            <div class="gfc-acct-drawer-backdrop" @onclick="UiState.CloseNewDrawer"></div>
+            <div class="gfc-acct-drawer">
+                <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                    <h5 class="fw-bold mb-0">Quick Create</h5>
+                    <button type="button" class="btn btn-sm btn-light" @onclick="UiState.CloseNewDrawer">
+                        <i class="bi bi-x-lg"></i>
+                    </button>
+                </div>
+
+                <div class="text-uppercase small fw-bold text-muted mb-2">Quick Create</div>
+                <div class="d-flex flex-column gap-1 mb-4">
+                    <a href="/accounting/journal?new=1" class="gfc-acct-drawer__item" @onclick="UiState.CloseNewDrawer">
+                        <i class="bi bi-journal-plus text-success fs-5"></i>
+                        <div>
+                            <div class="fw-semibold">Journal Entry</div>
+                            <div class="small text-muted">Post a balanced debit/credit entry</div>
+                        </div>
+                    </a>
+                    <a href="/accounting/accounts?new=1" class="gfc-acct-drawer__item" @onclick="UiState.CloseNewDrawer">
+                        <i class="bi bi-plus-square text-success fs-5"></i>
+                        <div>
+                            <div class="fw-semibold">New Account</div>
+                            <div class="small text-muted">Add to Chart of Accounts</div>
+                        </div>
+                    </a>
+                    <a href="/accounting/vendors" class="gfc-acct-drawer__item" @onclick="UiState.CloseNewDrawer">
+                        <i class="bi bi-receipt text-success fs-5"></i>
+                        <div>
+                            <div class="fw-semibold">Enter / Pay Bill</div>
+                            <div class="small text-muted">Accounts Payable &amp; vendor payments</div>
+                        </div>
+                    </a>
+                    <a href="/accounting/invoices" class="gfc-acct-drawer__item" @onclick="UiState.CloseNewDrawer">
+                        <i class="bi bi-file-earmark-plus text-success fs-5"></i>
+                        <div>
+                            <div class="fw-semibold">Create Invoice</div>
+                            <div class="small text-muted">Hall rentals &amp; A/R PDF invoices</div>
+                        </div>
+                    </a>
+                    <a href="/accounting/payroll/run" class="gfc-acct-drawer__item" @onclick="UiState.CloseNewDrawer">
+                        <i class="bi bi-cash-stack text-success fs-5"></i>
+                        <div>
+                            <div class="fw-semibold">Run Payroll</div>
+                            <div class="small text-muted">Calculate taxes, NACHA &amp; pay stubs</div>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private bool _checkingAccess = true;
+    private bool _hasAccess;
+    private string _username = string.Empty;
+    private readonly HashSet<string> _openGroups = new() { "bookkeeping", "payroll", "ap", "ar", "reports" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        UiState.OnChanged += HandleUiStateChanged;
+        var user = await PermissionGuard.GetCurrentUserAsync();
+        _hasAccess = user.HasAccess;
+        _username = user.Username;
+        _checkingAccess = false;
+    }
+
+    private void ToggleGroup(string group)
+    {
+        if (!_openGroups.Add(group))
+            _openGroups.Remove(group);
+    }
+
+    private void OnSearchInput(ChangeEventArgs e)
+    {
+        UiState.SearchQuery = e.Value?.ToString() ?? string.Empty;
+    }
+
+    private void HandleUiStateChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        UiState.OnChanged -= HandleUiStateChanged;
+    }
+}

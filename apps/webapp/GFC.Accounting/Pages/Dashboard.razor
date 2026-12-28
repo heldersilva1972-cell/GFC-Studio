@@ -1,0 +1,159 @@
+@page "/accounting"
+@layout AccountingLayout
+@inject IAccountingService AccountingService
+@inject AccountingUiState UiState
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h3 class="fw-bold mb-1">Accounting Dashboard</h3>
+        <div class="text-muted small">Gloucester Fraternity Club &mdash; Self-hosted financial overview</div>
+    </div>
+    <div class="d-flex gap-2 no-print">
+        <a href="/accounting/journal?new=1" class="btn btn-qbo btn-sm">
+            <i class="bi bi-journal-plus me-1"></i> New Journal Entry
+        </a>
+        <a href="/accounting/accounts" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-list-columns-reverse me-1"></i> Chart of Accounts
+        </a>
+    </div>
+</div>
+
+@if (_loading)
+{
+    <div class="gfc-acct-card p-5 text-center">
+        <div class="spinner-border text-success" role="status"></div>
+    </div>
+}
+else if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-danger">@_error</div>
+}
+else
+{
+    <!-- Club-Relevant Operational KPIs (UI Tweak #5) -->
+    <div class="gfc-acct-kpi-grid mb-4">
+        <div class="gfc-acct-card gfc-acct-kpi">
+            <div class="gfc-acct-kpi__label">Next Payroll Due</div>
+            <div class="gfc-acct-kpi__value">@(_kpis.NextPayrollDue?.ToString("MMM d") ?? "—")</div>
+            <div class="gfc-acct-kpi__sub">Biweekly schedule (Phase C runner)</div>
+        </div>
+
+        <div class="gfc-acct-card gfc-acct-kpi">
+            <div class="gfc-acct-kpi__label">Upcoming MA Tax Deadline</div>
+            <div class="gfc-acct-kpi__value" style="font-size: 1.05rem;">@_kpis.UpcomingMaTaxDeadline</div>
+            <div class="gfc-acct-kpi__sub">Federal 941 &bull; MA M-941 &bull; PFML &bull; DUA</div>
+        </div>
+
+        <div class="gfc-acct-card gfc-acct-kpi">
+            <div class="gfc-acct-kpi__label">Unreconciled Bank Items</div>
+            <div class="gfc-acct-kpi__value">@_kpis.UnreconciledBankItems</div>
+            <div class="gfc-acct-kpi__sub">CSV import &amp; matching (Phase B)</div>
+        </div>
+
+        <div class="gfc-acct-card gfc-acct-kpi">
+            <div class="gfc-acct-kpi__label">Unpaid Bills / Open Invoices</div>
+            <div class="gfc-acct-kpi__value">@_kpis.UnpaidBillsCount / @_kpis.OpenInvoicesCount</div>
+            <div class="gfc-acct-kpi__sub">A/P bills &bull; A/R hall rental invoices (Phase B)</div>
+        </div>
+    </div>
+
+    <!-- Financial Snapshot -->
+    <div class="gfc-acct-kpi-grid mb-4">
+        <div class="gfc-acct-card gfc-acct-kpi">
+            <div class="gfc-acct-kpi__label">Cash &amp; Bank Balance</div>
+            <div class="gfc-acct-kpi__value text-success">@_kpis.TotalCashBalance.ToString("C")</div>
+            <div class="gfc-acct-kpi__sub">Posted checking &amp; cash accounts</div>
+        </div>
+
+        <div class="gfc-acct-card gfc-acct-kpi">
+            <div class="gfc-acct-kpi__label">Total Assets</div>
+            <div class="gfc-acct-kpi__value">@_kpis.TotalAssets.ToString("C")</div>
+            <div class="gfc-acct-kpi__sub">@_kpis.ActiveAccountCount active accounts</div>
+        </div>
+
+        <div class="gfc-acct-card gfc-acct-kpi">
+            <div class="gfc-acct-kpi__label">Total Liabilities</div>
+            <div class="gfc-acct-kpi__value">@_kpis.TotalLiabilities.ToString("C")</div>
+            <div class="gfc-acct-kpi__sub">Payables &amp; payroll tax liabilities</div>
+        </div>
+
+        <div class="gfc-acct-card gfc-acct-kpi">
+            <div class="gfc-acct-kpi__label">Net Income (YTD)</div>
+            <div class="gfc-acct-kpi__value @(_kpis.NetIncomeYtd >= 0 ? "text-success" : "text-danger")">
+                @_kpis.NetIncomeYtd.ToString("C")
+            </div>
+            <div class="gfc-acct-kpi__sub">@_kpis.PostedEntryCount posted journal entries</div>
+        </div>
+    </div>
+
+    <!-- Recent Journal Entries -->
+    <div class="gfc-acct-card overflow-hidden">
+        <div class="d-flex justify-content-between align-items-center p-3 border-bottom">
+            <h6 class="fw-bold mb-0">Recent Journal Entries</h6>
+            <a href="/accounting/journal" class="small text-success text-decoration-none fw-semibold no-print">View all &rarr;</a>
+        </div>
+
+        @if (_recentEntries.Count == 0)
+        {
+            <div class="p-4 text-center text-muted">
+                No journal entries posted yet. Click <strong>New Journal Entry</strong> to record your first balanced transaction.
+            </div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="gfc-acct-table">
+                    <thead>
+                        <tr>
+                            <th>Entry #</th>
+                            <th>Date</th>
+                            <th>Memo</th>
+                            <th>Status</th>
+                            <th class="num-col">Amount</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var entry in _recentEntries)
+                        {
+                            <tr>
+                                <td class="fw-semibold font-monospace">@entry.EntryNumber</td>
+                                <td>@entry.EntryDate.ToString("MMM d, yyyy")</td>
+                                <td>@entry.Memo</td>
+                                <td>
+                                    <span class="badge @(entry.Status == JournalEntryStatus.Posted ? "bg-success-subtle text-success" : entry.Status == JournalEntryStatus.Voided ? "bg-danger-subtle text-danger" : "bg-secondary-subtle text-secondary")">
+                                        @entry.Status
+                                    </span>
+                                </td>
+                                <td class="num-col fw-semibold">@entry.Lines.Sum(l => l.Debit).ToString("C")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private bool _loading = true;
+    private string? _error;
+    private AccountingDashboardKpis _kpis = new();
+    private List<JournalEntry> _recentEntries = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _kpis = await AccountingService.GetDashboardKpisAsync();
+            _recentEntries = await AccountingService.GetJournalEntriesAsync(take: 8);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

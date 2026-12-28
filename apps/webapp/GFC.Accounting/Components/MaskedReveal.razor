@@ -1,0 +1,56 @@
+@inject ISensitiveDataProtector Protector
+@inject IAccountingAuditService AuditService
+
+<span class="d-inline-flex align-items-center gap-2 font-monospace">
+    <span>@(_revealed ? _plaintext : _masked)</span>
+    <button type="button"
+            class="btn btn-sm btn-link p-0 text-decoration-none"
+            title="@(_revealed ? "Hide value" : "Reveal value (logged to Audit Log)")"
+            @onclick="ToggleRevealAsync">
+        <i class="bi @(_revealed ? "bi-eye-slash text-secondary" : "bi-eye text-success")"></i>
+    </button>
+</span>
+
+@code {
+    [Parameter, EditorRequired] public string EncryptedValue { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string EntityType { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string EntityId { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string FieldName { get; set; } = string.Empty;
+
+    private bool _revealed;
+    private string _plaintext = string.Empty;
+    private string _masked = "****";
+
+    protected override void OnParametersSet()
+    {
+        if (string.IsNullOrEmpty(EncryptedValue))
+        {
+            _masked = "—";
+            return;
+        }
+
+        try
+        {
+            var decrypted = Protector.Unprotect(EncryptedValue);
+            _masked = Protector.MaskLast4(decrypted);
+        }
+        catch
+        {
+            _masked = "****";
+        }
+    }
+
+    private async Task ToggleRevealAsync()
+    {
+        if (_revealed)
+        {
+            _revealed = false;
+            _plaintext = string.Empty;
+            return;
+        }
+
+        await AuditService.LogRevealAsync(EntityType, EntityId, FieldName);
+        _plaintext = Protector.Unprotect(EncryptedValue);
+        _revealed = true;
+    }
+}

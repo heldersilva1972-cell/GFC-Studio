@@ -1,0 +1,182 @@
+@page "/accounting/payroll/run"
+@layout AccountingLayout
+@inject IPayrollService PayrollService
+@inject IEmployeePayrollDataProvider PayrollDataProvider
+@inject IJSRuntime JS
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h3 class="fw-bold mb-1">Run Payroll</h3>
+        <div class="text-muted small">Option A: pulls approved timesheets automatically &bull; supports runtime rate, withholding &amp; direct-deposit overrides</div>
+    </div>
+    <div class="d-flex gap-2 no-print">
+        <button class="btn btn-outline-secondary btn-sm" @onclick="PullApprovedAsync"><i class="bi bi-cloud-download me-1"></i> Pull Approved Timesheets</button>
+        <button class="btn btn-outline-secondary btn-sm" @onclick="AddEmployeeLine"><i class="bi bi-plus-lg me-1"></i> Add Row</button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_message))
+{
+    <div class="alert @(_isError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2">@_message <button type="button" class="btn-close" @onclick="() => _message = null"></button></div>
+}
+
+<div class="gfc-acct-card p-3 mb-3">
+    <div class="row g-3">
+        <div class="col-md-3"><label class="form-label small fw-semibold">Period Start</label><input type="date" class="form-control form-control-sm" @bind="_run.PeriodStart" /></div>
+        <div class="col-md-3"><label class="form-label small fw-semibold">Period End</label><input type="date" class="form-control form-control-sm" @bind="_run.PeriodEnd" /></div>
+        <div class="col-md-3"><label class="form-label small fw-semibold">Pay Date</label><input type="date" class="form-control form-control-sm" @bind="_run.PayDate" /></div>
+        <div class="col-md-3 d-flex align-items-end">
+            <button class="btn btn-sm btn-outline-success w-100" @onclick="RecalculateAllAsync"><i class="bi bi-calculator me-1"></i> Recalculate Taxes</button>
+        </div>
+    </div>
+</div>
+
+<div class="gfc-acct-card overflow-hidden mb-4">
+    <div class="table-responsive">
+        <table class="gfc-acct-table">
+            <thead>
+                <tr>
+                    <th>Employee</th>
+                    <th class="num-col">Reg Hrs</th>
+                    <th class="num-col">OT Hrs</th>
+                    <th class="num-col">Rate</th>
+                    <th class="num-col">Tips</th>
+                    <th class="num-col">Gross</th>
+                    <th class="num-col">EE Taxes</th>
+                    <th class="num-col">Net Pay</th>
+                    <th class="num-col">ER Taxes</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (var i = 0; i < _lines.Count; i++)
+                {
+                    var idx = i;
+                    var l = _lines[idx];
+                    var eeTax = l.FederalWithholding + l.SocialSecurityEmployee + l.MedicareEmployee + l.MaWithholding + l.MaPfmlEmployee;
+                    var erTax = l.SocialSecurityEmployer + l.MedicareEmployer + l.FutaEmployer + l.MaPfmlEmployer + l.MaSuiEmployer;
+                    <tr>
+                        <td><input class="form-control form-control-sm" placeholder="Name" @bind="l.EmployeeName" /></td>
+                        <td><input type="number" step="0.25" class="form-control form-control-sm text-end" style="width:76px;" @bind="l.RegularHours" @bind:after="() => PayrollService.RecalculateLineAsync(l, _run.PayDate)" /></td>
+                        <td><input type="number" step="0.25" class="form-control form-control-sm text-end" style="width:72px;" @bind="l.OvertimeHours" @bind:after="() => PayrollService.RecalculateLineAsync(l, _run.PayDate)" /></td>
+                        <td><input type="number" step="0.01" class="form-control form-control-sm text-end" style="width:82px;" @bind="l.HourlyRate" @bind:after="() => PayrollService.RecalculateLineAsync(l, _run.PayDate)" /></td>
+                        <td><input type="number" step="0.01" class="form-control form-control-sm text-end" style="width:82px;" @bind="l.Tips" @bind:after="() => PayrollService.RecalculateLineAsync(l, _run.PayDate)" /></td>
+                        <td class="num-col fw-semibold">@l.GrossPay.ToString("C")</td>
+                        <td class="num-col text-muted">@eeTax.ToString("C")</td>
+                        <td class="num-col fw-bold text-success">@l.NetPay.ToString("C")</td>
+                        <td class="num-col text-muted">@erTax.ToString("C")</td>
+                        <td><button class="btn btn-sm btn-link text-danger p-0" @onclick="() => _lines.RemoveAt(idx)"><i class="bi bi-trash"></i></button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Sticky Totals Bar (UI Tweak #4) -->
+    <div class="gfc-acct-sticky-totals">
+        <div class="d-flex gap-4 flex-wrap">
+            <div><span class="small text-muted fw-bold text-uppercase me-1">Total Gross:</span><span class="fw-bold font-monospace">@_lines.Sum(l => l.GrossPay).ToString("C")</span></div>
+            <div><span class="small text-muted fw-bold text-uppercase me-1">Total Net Pay:</span><span class="fw-bold font-monospace text-success">@_lines.Sum(l => l.NetPay).ToString("C")</span></div>
+            <div><span class="small text-muted fw-bold text-uppercase me-1">Employer Taxes:</span><span class="fw-bold font-monospace">@_lines.Sum(l => l.SocialSecurityEmployer + l.MedicareEmployer + l.FutaEmployer + l.MaPfmlEmployer + l.MaSuiEmployer).ToString("C")</span></div>
+        </div>
+        <button class="btn btn-qbo btn-sm no-print" disabled="@(_lines.Count == 0)" @onclick="PostPayrollAsync">
+            <i class="bi bi-check2-circle me-1"></i> Post Payroll &amp; Journal Entry
+        </button>
+    </div>
+</div>
+
+<!-- Posted Payroll History -->
+<div class="gfc-acct-card overflow-hidden">
+    <div class="p-3 border-bottom fw-bold">Payroll Run History</div>
+    <div class="table-responsive">
+        <table class="gfc-acct-table">
+            <thead><tr><th>Run #</th><th>Pay Date</th><th>Employees</th><th class="num-col">Gross</th><th class="num-col">Net Pay</th><th class="num-col">ER Taxes</th><th class="text-end no-print">Files</th></tr></thead>
+            <tbody>
+                @if (_history.Count == 0) { <tr><td colspan="7" class="text-center text-muted p-4">No payroll runs posted yet.</td></tr> }
+                @foreach (var r in _history)
+                {
+                    <tr>
+                        <td class="font-monospace fw-semibold">@r.RunNumber</td>
+                        <td>@r.PayDate.ToString("MMM d, yyyy")</td>
+                        <td>@r.Lines.Count</td>
+                        <td class="num-col">@r.TotalGross.ToString("C")</td>
+                        <td class="num-col fw-semibold text-success">@r.TotalNetPay.ToString("C")</td>
+                        <td class="num-col">@r.TotalEmployerTaxes.ToString("C")</td>
+                        <td class="text-end no-print">
+                            <button class="btn btn-sm btn-link p-0 me-2 text-decoration-none" @onclick="() => DownloadNachaAsync(r)">NACHA (.ach)</button>
+                            @if (r.Lines.Count > 0)
+                            {
+                                <button class="btn btn-sm btn-link p-0 text-decoration-none text-success" @onclick="() => DownloadPayStubAsync(r.Lines.First())">Pay Stub PDF</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private PayrollRun _run = new()
+    {
+        PeriodStart = DateTime.Today.AddDays(-13),
+        PeriodEnd = DateTime.Today,
+        PayDate = DateTime.Today.AddDays(3)
+    };
+    private List<PayrollRunLine> _lines = new();
+    private List<PayrollRun> _history = new();
+    private bool _isError;
+    private string? _message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _history = await PayrollService.GetPayrollRunsAsync();
+        _lines.Add(new PayrollRunLine { ExternalEmployeeRef = "EMP-001", EmployeeName = "", RegularHours = 0, HourlyRate = 20.00m });
+    }
+
+    private void AddEmployeeLine() => _lines.Add(new PayrollRunLine { ExternalEmployeeRef = $"EMP-{_lines.Count + 1:D3}", HourlyRate = 20.00m });
+
+    private async Task PullApprovedAsync()
+    {
+        var pulled = await PayrollDataProvider.GetDraftLinesForPeriodAsync(_run.PeriodStart, _run.PeriodEnd);
+        if (pulled.Count == 0) { _isError = false; _message = "No approved timesheets found for that period."; return; }
+        _lines = pulled;
+        await RecalculateAllAsync();
+        _isError = false;
+        _message = $"Loaded {_lines.Count} approved timesheet(s).";
+    }
+
+    private async Task RecalculateAllAsync()
+    {
+        foreach (var l in _lines) await PayrollService.RecalculateLineAsync(l, _run.PayDate);
+    }
+
+    private async Task PostPayrollAsync()
+    {
+        try
+        {
+            _run.Lines = _lines.Where(l => !string.IsNullOrWhiteSpace(l.EmployeeName)).ToList();
+            var saved = await PayrollService.CreateAndPostPayrollRunAsync(_run);
+            _isError = false;
+            _message = $"Payroll {saved.RunNumber} posted with balanced Journal Entry.";
+            _lines = new();
+            _run = new PayrollRun { PeriodStart = DateTime.Today.AddDays(-13), PeriodEnd = DateTime.Today, PayDate = DateTime.Today.AddDays(3) };
+            _history = await PayrollService.GetPayrollRunsAsync();
+        }
+        catch (Exception ex) { _isError = true; _message = ex.Message; }
+    }
+
+    private async Task DownloadNachaAsync(PayrollRun run)
+    {
+        var ach = PayrollService.GenerateNachaBatchFile(run, "Gloucester Frat", "0400000001", "011000015", "GFC Bank");
+        var b64 = Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes(ach));
+        await JS.InvokeVoidAsync("eval", $"var a=document.createElement('a');a.href='data:text/plain;base64,{b64}';a.download='{run.RunNumber}.ach';a.click();");
+    }
+
+    private async Task DownloadPayStubAsync(PayrollRunLine line)
+    {
+        var pdf = await PayrollService.GeneratePayStubPdfAsync(line.PayrollRunLineId);
+        var b64 = Convert.ToBase64String(pdf);
+        await JS.InvokeVoidAsync("eval", $"var a=document.createElement('a');a.href='data:application/pdf;base64,{b64}';a.download='PayStub-{line.PayrollRunLineId}.pdf';a.click();");
+    }
+}
