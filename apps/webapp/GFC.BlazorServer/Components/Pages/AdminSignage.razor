@@ -245,18 +245,49 @@
 
                             <div class="col-sm-6">
                                 <label class="form-label small fw-semibold mb-1">First Day on TV (optional)</label>
-                                <input type="date" class="form-control form-control-sm" value="@FormatForDateInput(_editing.StartDate)"
-                                       @onchange="e => _editing.StartDate = ParseStartDateInput(e.Value?.ToString())" />
+                                <div class="input-group input-group-sm">
+                                    <input type="date" class="form-control" value="@FormatForDateInput(_editing.StartDate)"
+                                           @onchange="e => _editing.StartDate = ParseStartDateInput(e.Value?.ToString())" />
+                                    @if (_editing.StartDate.HasValue)
+                                    {
+                                        <button type="button" class="btn btn-outline-secondary" title="Clear start date"
+                                                @onclick="() => _editing.StartDate = null">
+                                            <i class="bi bi-x-lg"></i>
+                                        </button>
+                                    }
+                                </div>
                             </div>
                             <div class="col-sm-6">
                                 <label class="form-label small fw-semibold mb-1">Last Day on TV (optional)</label>
-                                <input type="date" class="form-control form-control-sm" value="@FormatForDateInput(_editing.EndDate)"
-                                       @onchange="e => _editing.EndDate = ParseEndDateInput(e.Value?.ToString())" />
+                                <div class="input-group input-group-sm">
+                                    <input type="date" class="form-control" value="@FormatForDateInput(_editing.EndDate)"
+                                           @onchange="e => _editing.EndDate = ParseEndDateInput(e.Value?.ToString())" />
+                                    @if (_editing.EndDate.HasValue)
+                                    {
+                                        <button type="button" class="btn btn-outline-secondary" title="Clear end date"
+                                                @onclick="() => _editing.EndDate = null">
+                                            <i class="bi bi-x-lg"></i>
+                                        </button>
+                                    }
+                                </div>
                             </div>
                             <div class="col-12">
                                 <div class="small text-muted">
                                     <i class="bi bi-calendar-event me-1"></i>@FormatScheduleSummary(_editing.StartDate, _editing.EndDate)
                                 </div>
+                                @if (GetSlideScheduleState(_editing) == SlideScheduleState.Expired && _editing.EndDate.HasValue)
+                                {
+                                    <div class="alert alert-warning py-1 px-2 mt-2 mb-0 small d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                        <span>
+                                            <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                                            <strong>Schedule expired on @_editing.EndDate.Value.ToLocalTime().ToString("MMM d, yyyy").</strong>
+                                            It won't show until you update or clear the dates.
+                                        </span>
+                                        <button type="button" class="btn btn-outline-dark btn-sm py-0 px-2" @onclick="ClearEditingDates">
+                                            Clear Dates
+                                        </button>
+                                    </div>
+                                }
                             </div>
 
                             @{
@@ -491,27 +522,162 @@
             </div>
         }
 
-        <!-- Full-Width Slide Rotation Order (On TV / Customer Display / Saved for Later) -->
+        if (_expiredPromptSlide is not null)
+        {
+            var expiredOn = _expiredPromptSlide.EndDate?.ToLocalTime().ToString("MMM d, yyyy") ?? "a past date";
+            var targetLabel = _expiredPromptTarget == "pos" ? "POS Customer Display" : "TV";
+            <div class="modal d-block" tabindex="-1" style="background:rgba(0,0,0,0.65); z-index: 1060;" @onclick="CancelExpiredPrompt">
+                <div class="modal-dialog modal-dialog-centered" @onclick:stopPropagation="true">
+                    <div class="modal-content shadow">
+                        <div class="modal-header py-2 bg-warning bg-opacity-25">
+                            <h6 class="modal-title fw-bold mb-0">
+                                <i class="bi bi-calendar-x-fill me-1 text-danger"></i> Schedule Expired
+                            </h6>
+                            <button type="button" class="btn-close" @onclick="CancelExpiredPrompt"></button>
+                        </div>
+                        <div class="modal-body">
+                            <p class="mb-2">
+                                <strong>"@_expiredPromptSlide.Title"</strong> had a schedule that ended on <strong>@expiredOn</strong>.
+                            </p>
+                            <p class="small text-muted mb-0">
+                                If you turn it back on for the <strong>@targetLabel</strong> with the old dates, it won't display. What would you like to do?
+                            </p>
+                        </div>
+                        <div class="modal-footer py-2 d-flex flex-wrap justify-content-between gap-2">
+                            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CancelExpiredPrompt">
+                                Cancel
+                            </button>
+                            <div class="d-flex flex-wrap gap-2">
+                                <button type="button" class="btn btn-outline-primary btn-sm" @onclick="OpenExpiredSlideForNewDates">
+                                    <i class="bi bi-calendar-event me-1"></i> Set New Dates
+                                </button>
+                                <button type="button" class="btn btn-success btn-sm" @onclick="ClearDatesAndEnableAsync" disabled="@_isBusy">
+                                    <i class="bi bi-check-lg me-1"></i> Clear Dates &amp; Show Always
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <!-- Full-Width Slide Rotation Order (On TV / Customer Display / Saved for Later / All) -->
         var activeSlides = _messages.Where(x => x.IsActive).ToList();
+        var tvLiveSlides = activeSlides.Where(x => GetSlideScheduleState(x) == SlideScheduleState.Live).ToList();
+        var tvScheduledCount = activeSlides.Count(x => GetSlideScheduleState(x) == SlideScheduleState.Scheduled);
+        var tvExpiredCount = activeSlides.Count(x => GetSlideScheduleState(x) == SlideScheduleState.Expired);
+
         var customerDisplaySlides = _messages.Where(x => SupportsCustomerDisplay(x.SlideType) && x.ShowOnCustomerDisplay).ToList();
+        var posLiveCount = customerDisplaySlides.Count(x => GetSlideScheduleState(x) == SlideScheduleState.Live);
+        var posScheduledCount = customerDisplaySlides.Count(x => GetSlideScheduleState(x) == SlideScheduleState.Scheduled);
+        var posExpiredCount = customerDisplaySlides.Count(x => GetSlideScheduleState(x) == SlideScheduleState.Expired);
+        var legacyLiveCount = _legacyAnnouncements.Count(l => l.IsActive
+            && (!l.StartDate.HasValue || l.StartDate.Value.Date <= DateTime.Now.Date)
+            && (!l.EndDate.HasValue || l.EndDate.Value.Date >= DateTime.Now.Date));
+
         var savedSlides = _messages.Where(x => !x.IsActive && !(SupportsCustomerDisplay(x.SlideType) && x.ShowOnCustomerDisplay)).ToList();
+        var onlineDevicesCount = _devices.Count(d => d.IsEnabled && d.LastSeenAt.HasValue && (DateTime.UtcNow - d.LastSeenAt.Value).TotalMinutes <= 3);
+        var activeTickerCount = _tickers.Count(t => t.IsActive && !string.IsNullOrWhiteSpace(t.Text));
+        var hasEffectiveTicker = _settings.ShowTicker && (activeTickerCount > 0 || (_tickers.Count == 0 && !string.IsNullOrWhiteSpace(_settings.TickerText)));
+
         var shownList = _slideListFilter switch
         {
             "pos" => customerDisplaySlides,
             "saved" => savedSlides,
+            "all" => _messages,
             _ => activeSlides
         };
+
+        <!-- Currently Showing Summary Strip -->
+        <div class="row g-2 mb-3">
+            <div class="col-md-7">
+                <div class="card shadow-sm h-100 border-start border-4 @(tvLiveSlides.Count > 0 ? "border-success" : "border-secondary")"
+                     style="cursor: pointer;" @onclick='() => _slideListFilter = "tv"'>
+                    <div class="card-body py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <div class="small text-muted text-uppercase fw-bold">
+                                <i class="bi bi-tv-fill me-1 @(tvLiveSlides.Count > 0 ? "text-success" : "text-secondary")"></i>
+                                On TV Screens Now
+                            </div>
+                            <div class="d-flex align-items-baseline gap-2 flex-wrap">
+                                <span class="fs-5 fw-bold">@tvLiveSlides.Count live @(tvLiveSlides.Count == 1 ? "slide" : "slides")</span>
+                                @if (tvScheduledCount > 0)
+                                {
+                                    <span class="badge bg-warning text-dark">@tvScheduledCount scheduled</span>
+                                }
+                                @if (tvExpiredCount > 0)
+                                {
+                                    <span class="badge bg-danger">@tvExpiredCount expired</span>
+                                }
+                                @if (tvLiveSlides.Count == 0)
+                                {
+                                    <span class="small text-muted">(showing standby screen)</span>
+                                }
+                            </div>
+                        </div>
+                        <div class="d-flex flex-wrap align-items-center gap-2 small">
+                            <span class="badge @(hasEffectiveTicker ? "bg-primary-subtle text-primary border border-primary-subtle" : "bg-light text-muted border")">
+                                <i class="bi bi-megaphone me-1"></i>
+                                @(hasEffectiveTicker ? $"Ticker ON ({(activeTickerCount > 0 ? activeTickerCount : 1)})" : "Ticker OFF")
+                            </span>
+                            <button type="button"
+                                    class="badge border @(onlineDevicesCount > 0 ? "bg-success-subtle text-success border-success-subtle" : "bg-light text-muted")"
+                                    style="cursor: pointer;"
+                                    @onclick:stopPropagation="true"
+                                    @onclick='() => SwitchTabAsync("devices")'
+                                    title="Manage TV devices">
+                                <i class="bi bi-display me-1"></i>@onlineDevicesCount/@_devices.Count TVs online
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-5">
+                <div class="card shadow-sm h-100 border-start border-4 @((posLiveCount + legacyLiveCount) > 0 ? "border-primary" : "border-secondary")"
+                     style="cursor: pointer;" @onclick='() => _slideListFilter = "pos"'>
+                    <div class="card-body py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <div class="small text-muted text-uppercase fw-bold">
+                                <i class="bi bi-display-fill me-1 @((posLiveCount + legacyLiveCount) > 0 ? "text-primary" : "text-secondary")"></i>
+                                On POS Customer Display Now
+                            </div>
+                            <div class="d-flex align-items-baseline gap-2 flex-wrap">
+                                <span class="fs-5 fw-bold">@posLiveCount live @(posLiveCount == 1 ? "slide" : "slides")</span>
+                                @if (legacyLiveCount > 0)
+                                {
+                                    <span class="badge bg-warning text-dark">+@legacyLiveCount legacy live</span>
+                                }
+                                @if (posScheduledCount > 0)
+                                {
+                                    <span class="badge bg-warning-subtle text-dark border border-warning">@posScheduledCount scheduled</span>
+                                }
+                                @if (posExpiredCount > 0)
+                                {
+                                    <span class="badge bg-danger">@posExpiredCount expired</span>
+                                }
+                            </div>
+                        </div>
+                        <small class="text-muted">Text &amp; icons only</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <div class="card shadow-sm">
             <div class="card-header py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div class="d-flex flex-wrap align-items-center gap-2">
                     <div class="btn-group btn-group-sm" role="group">
                         <button type="button" class="btn @(_slideListFilter == "tv" ? "btn-dark" : "btn-outline-dark")" @onclick='() => _slideListFilter = "tv"'>
                             <i class="bi bi-tv me-1"></i> On TV
-                            <span class="badge @(_slideListFilter == "tv" ? "bg-success" : "bg-secondary") ms-1">@activeSlides.Count</span>
+                            <span class="badge @(_slideListFilter == "tv" ? "bg-success" : "bg-secondary") ms-1" title="@tvLiveSlides.Count live right now">@tvLiveSlides.Count</span>
+                            @if (tvExpiredCount > 0 || tvScheduledCount > 0)
+                            {
+                                <span class="badge bg-warning text-dark ms-1" title="@tvScheduledCount scheduled, @tvExpiredCount expired">+@(tvScheduledCount + tvExpiredCount)</span>
+                            }
                         </button>
                         <button type="button" class="btn @(_slideListFilter == "pos" ? "btn-dark" : "btn-outline-dark")" @onclick='() => _slideListFilter = "pos"'>
                             <i class="bi bi-display me-1"></i> Customer Display
-                            <span class="badge @(_slideListFilter == "pos" ? "bg-primary" : "bg-secondary") ms-1">@customerDisplaySlides.Count</span>
+                            <span class="badge @(_slideListFilter == "pos" ? "bg-primary" : "bg-secondary") ms-1" title="@posLiveCount live right now">@posLiveCount</span>
                             @if (_legacyAnnouncements.Count > 0)
                             {
                                 <span class="badge bg-warning text-dark ms-1" title="@_legacyAnnouncements.Count legacy bulletin(s) from Customer Screen Displays">+@_legacyAnnouncements.Count legacy</span>
@@ -521,15 +687,23 @@
                             <i class="bi bi-archive me-1"></i> Saved for Later
                             <span class="badge @(_slideListFilter == "saved" ? "bg-info text-dark" : "bg-secondary") ms-1">@savedSlides.Count</span>
                         </button>
+                        <button type="button" class="btn @(_slideListFilter == "all" ? "btn-dark" : "btn-outline-dark")" @onclick='() => _slideListFilter = "all"'>
+                            <i class="bi bi-list-ul me-1"></i> All
+                            <span class="badge bg-secondary ms-1">@_messages.Count</span>
+                        </button>
                     </div>
                     <small class="text-muted">
                         @if (_slideListFilter == "tv")
                         {
-                            <span>Plays on the TV from <strong>top to bottom</strong> and repeats.</span>
+                            <span>Numbered slides play on the TV from <strong>top to bottom</strong>.</span>
                         }
                         else if (_slideListFilter == "pos")
                         {
                             <span>Shared to the POS <strong>Customer Facing Display</strong> automatically.</span>
+                        }
+                        else if (_slideListFilter == "all")
+                        {
+                            <span>Every slide and where it is currently showing.</span>
                         }
                         else
                         {
@@ -582,17 +756,28 @@
                                 </tr>
                             </thead>
                             <tbody>
+                                @{ int liveOrder = 0; }
                                 @for (int i = 0; i < shownList.Count; i++)
                                 {
                                     var m = shownList[i];
                                     var isSelected = _showSlideEditorModal && _editing.Id == m.Id && m.Id > 0;
-                                    var isLive = IsCurrentlyLive(m);
-                                    <tr class="@(isSelected ? "table-warning" : "")">
+                                    var scheduleState = GetSlideScheduleState(m);
+                                    var isOnPos = SupportsCustomerDisplay(m.SlideType) && m.ShowOnCustomerDisplay;
+                                    var isLiveTv = m.IsActive && scheduleState == SlideScheduleState.Live;
+                                    if (isLiveTv) liveOrder++;
+                                    <tr class="@(isSelected ? "table-warning" : (scheduleState == SlideScheduleState.Expired && (m.IsActive || isOnPos) ? "opacity-75" : ""))">
                                         @if (_slideListFilter == "tv")
                                         {
                                             <td>
                                                 <div class="d-flex align-items-center gap-1">
-                                                    <span class="badge bg-dark" style="min-width: 26px;">@(i + 1)</span>
+                                                    @if (isLiveTv)
+                                                    {
+                                                        <span class="badge bg-dark" style="min-width: 26px;" title="Playing #@liveOrder in the TV loop">@liveOrder</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="badge bg-light text-muted border" style="min-width: 26px;" title="@(scheduleState == SlideScheduleState.Expired ? "Expired — not playing on TV" : "Scheduled — not in live rotation yet")">—</span>
+                                                    }
                                                     <div class="btn-group btn-group-sm">
                                                         <button class="btn btn-outline-secondary py-0 px-1" title="Move Up (plays earlier)" disabled="@(i == 0)" @onclick="() => MoveOrderAsync(m.Id, -1)">
                                                             <i class="bi bi-arrow-up"></i>
@@ -605,16 +790,34 @@
                                             </td>
                                         }
                                         <td style="cursor:pointer;" @onclick="() => SelectMessage(m)">
-                                            <div class="d-flex align-items-center gap-2">
+                                            <div class="d-flex align-items-center gap-2 flex-wrap">
                                                 <span class="fw-semibold">@m.Title</span>
                                                 @if (isSelected)
                                                 {
                                                     <span class="badge bg-warning text-dark"><i class="bi bi-pencil-fill me-1"></i>EDITING</span>
                                                 }
                                             </div>
+                                            <div class="d-flex align-items-center gap-1 flex-wrap mt-1">
+                                                @if (m.IsActive)
+                                                {
+                                                    <span class="badge @(scheduleState == SlideScheduleState.Live ? "bg-success" : scheduleState == SlideScheduleState.Expired ? "bg-danger" : "bg-warning text-dark")" style="font-size: 0.68rem;">
+                                                        <i class="bi bi-tv me-1"></i>TV: @scheduleState
+                                                    </span>
+                                                }
+                                                @if (isOnPos)
+                                                {
+                                                    <span class="badge @(scheduleState == SlideScheduleState.Live ? "bg-primary" : scheduleState == SlideScheduleState.Expired ? "bg-danger" : "bg-warning text-dark")" style="font-size: 0.68rem;">
+                                                        <i class="bi bi-display me-1"></i>POS: @scheduleState
+                                                    </span>
+                                                }
+                                                @if (!m.IsActive && !isOnPos)
+                                                {
+                                                    <span class="badge bg-light text-muted border" style="font-size: 0.68rem;">Not shown</span>
+                                                }
+                                            </div>
                                             @if (!string.IsNullOrWhiteSpace(m.CreatedBy) || !string.IsNullOrWhiteSpace(m.UpdatedBy))
                                             {
-                                                <div class="text-muted" style="font-size: 0.72rem;">
+                                                <div class="text-muted mt-1" style="font-size: 0.72rem;">
                                                     @if (!string.IsNullOrWhiteSpace(m.CreatedBy))
                                                     {
                                                         <span>Added by @m.CreatedBy (@m.CreatedAt.ToLocalTime().ToString("MMM d"))</span>
@@ -638,9 +841,13 @@
                                                 {
                                                     <span class="badge bg-secondary">Hidden</span>
                                                 }
-                                                else if (isLive)
+                                                else if (scheduleState == SlideScheduleState.Live)
                                                 {
                                                     <span class="badge bg-success">Live</span>
+                                                }
+                                                else if (scheduleState == SlideScheduleState.Expired)
+                                                {
+                                                    <span class="badge bg-danger">Expired</span>
                                                 }
                                                 else
                                                 {
@@ -1623,6 +1830,8 @@
     private List<SignageTicker> _tickers = new();
     private SignageTicker _editingTicker = new() { IsActive = true };
     private bool _showTickersModal;
+    private SignageMessage? _expiredPromptSlide;
+    private string _expiredPromptTarget = "tv";
     private List<PosCustomerAnnouncement> _legacyAnnouncements = new();
     private PosCustomerAnnouncement? _editingLegacy;
     private List<SignageDevice> _devices = new();
@@ -2018,19 +2227,90 @@
 
     private async Task ToggleActiveAsync(SignageMessage m)
     {
-        await SignageService.ToggleMessageActiveAsync(m.Id, !m.IsActive);
+        var turningOn = !m.IsActive;
+        if (turningOn && GetSlideScheduleState(m) == SlideScheduleState.Expired)
+        {
+            _expiredPromptSlide = m;
+            _expiredPromptTarget = "tv";
+            return;
+        }
+        await SignageService.ToggleMessageActiveAsync(m.Id, turningOn);
         _messages = await SignageService.GetAllMessagesAsync();
     }
 
     private async Task ToggleCustomerDisplayAsync(SignageMessage m)
     {
-        await SignageService.ToggleMessageCustomerDisplayAsync(m.Id, !m.ShowOnCustomerDisplay);
+        var turningOn = !m.ShowOnCustomerDisplay;
+        if (turningOn && GetSlideScheduleState(m) == SlideScheduleState.Expired)
+        {
+            _expiredPromptSlide = m;
+            _expiredPromptTarget = "pos";
+            return;
+        }
+        await SignageService.ToggleMessageCustomerDisplayAsync(m.Id, turningOn);
         _messages = await SignageService.GetAllMessagesAsync();
         if (_editing.Id == m.Id)
         {
-            _editing.ShowOnCustomerDisplay = !m.ShowOnCustomerDisplay;
+            _editing.ShowOnCustomerDisplay = turningOn;
         }
-        ShowToast(!m.ShowOnCustomerDisplay ? $"Shared \"{m.Title}\" to Customer Display." : $"Removed \"{m.Title}\" from Customer Display.", false);
+        ShowToast(turningOn ? $"Shared \"{m.Title}\" to Customer Display." : $"Removed \"{m.Title}\" from Customer Display.", false);
+    }
+
+    private void ClearEditingDates()
+    {
+        _editing.StartDate = null;
+        _editing.EndDate = null;
+    }
+
+    private void CancelExpiredPrompt()
+    {
+        _expiredPromptSlide = null;
+    }
+
+    private void OpenExpiredSlideForNewDates()
+    {
+        var slide = _expiredPromptSlide;
+        var target = _expiredPromptTarget;
+        _expiredPromptSlide = null;
+        if (slide is null) return;
+
+        SelectMessage(slide);
+        if (target == "pos")
+            _editing.ShowOnCustomerDisplay = true;
+        else
+            _editing.IsActive = true;
+    }
+
+    private async Task ClearDatesAndEnableAsync()
+    {
+        var slide = _expiredPromptSlide;
+        var target = _expiredPromptTarget;
+        if (slide is null) return;
+
+        _isBusy = true;
+        try
+        {
+            slide.StartDate = null;
+            slide.EndDate = null;
+            if (target == "pos")
+                slide.ShowOnCustomerDisplay = true;
+            else
+                slide.IsActive = true;
+            slide.UpdatedBy = _currentUsername;
+
+            await SignageService.SaveMessageAsync(slide);
+            _messages = await SignageService.GetAllMessagesAsync();
+            _expiredPromptSlide = null;
+            ShowToast($"Cleared dates and turned \"{slide.Title}\" ON for {(target == "pos" ? "POS Customer Display" : "TV")}.", false);
+        }
+        catch (Exception ex)
+        {
+            ShowToast(ex.Message, true);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
     }
 
     private async Task MoveOrderAsync(int id, int direction)
@@ -2460,14 +2740,18 @@
         _ => "Message"
     };
 
-    private static bool IsCurrentlyLive(SignageMessage m)
+    private enum SlideScheduleState { Live, Scheduled, Expired }
+
+    private static SlideScheduleState GetSlideScheduleState(SignageMessage m)
     {
-        if (!m.IsActive) return false;
         var now = DateTime.UtcNow;
-        if (m.StartDate.HasValue && m.StartDate.Value > now) return false;
-        if (m.EndDate.HasValue && m.EndDate.Value < now) return false;
-        return true;
+        if (m.EndDate.HasValue && m.EndDate.Value < now) return SlideScheduleState.Expired;
+        if (m.StartDate.HasValue && m.StartDate.Value > now) return SlideScheduleState.Scheduled;
+        return SlideScheduleState.Live;
     }
+
+    private static bool IsCurrentlyLive(SignageMessage m)
+        => m.IsActive && GetSlideScheduleState(m) == SlideScheduleState.Live;
 
     private static string? FormatForDateInput(DateTime? utc)
         => utc.HasValue ? utc.Value.ToLocalTime().ToString("yyyy-MM-dd") : null;
