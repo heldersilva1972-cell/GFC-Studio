@@ -63,7 +63,7 @@ namespace GFC.Core.Models
         public decimal RetailPrice { get; set; } = 0;
 
         [Column(TypeName = "decimal(18,2)")]
-        public decimal PourSize { get; set; } = 1.5m;
+        public decimal PourSize { get; set; } = 0m; // 0 = inherit GlobalLiquorPourSize
 
         public bool IsUnitBased { get; set; } = false; // Sold by unit (Can, Bottle, Pack) vs By Ounce (Liquor)
 

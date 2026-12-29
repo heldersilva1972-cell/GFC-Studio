@@ -401,6 +401,17 @@
     <div id="progress-track"><div id="progress-fill"></div></div>
     <div id="ticker-bar"><div id="ticker-content"></div></div>
 
+    <video id="keepalive-video"
+           autoplay
+           loop
+           muted
+           playsinline
+           disablepictureinpicture
+           aria-hidden="true"
+           style="position:fixed;bottom:0;right:0;width:16px;height:16px;opacity:1;pointer-events:none;z-index:9999;">
+        <source src="/media/keepalive.mp4" type="video/mp4" />
+    </video>
+
     <script>
         (function () {
             "use strict";
@@ -851,11 +862,15 @@
             }
 
             // -----------------------------------------------------------------
-            // Keep screen awake (Wake Lock API + silent video stream fallback)
+            // Keep screen awake (Wake Lock API + looping MP4 + canvas fallback)
             // -----------------------------------------------------------------
             let wakeLockSentinel = null;
             let keepAwakeVideo = null;
             let keepAwakeCanvasTimer = null;
+            let mp4FallbackTriggered = false;
+            let mp4AudioUnlocked = false;
+
+            const keepAliveMp4 = document.getElementById("keepalive-video");
 
             async function requestWakeLock() {
                 try {
@@ -871,7 +886,7 @@
                 }
             }
 
-            function ensureKeepAwakeVideo() {
+            function ensureCanvasKeepAwakeFallback() {
                 try {
                     if (keepAwakeVideo) {
                         if (keepAwakeVideo.paused) {
@@ -914,6 +929,45 @@
                 } catch (_err) { }
             }
 
+            function ensureKeepAwakeVideo() {
+                if (keepAliveMp4 && !mp4FallbackTriggered) {
+                    try {
+                        if (!mp4AudioUnlocked) {
+                            keepAliveMp4.muted = true;
+                        }
+                        keepAliveMp4.loop = true;
+                        keepAliveMp4.playsInline = true;
+                        if (keepAliveMp4.paused) {
+                            const p = keepAliveMp4.play();
+                            if (p && typeof p.catch === "function") {
+                                p.catch(() => {
+                                    // Autoplay blocked until user gesture; canvas fallback can still try.
+                                    ensureCanvasKeepAwakeFallback();
+                                });
+                            }
+                        }
+                        return;
+                    } catch (_err) {
+                        mp4FallbackTriggered = true;
+                    }
+                }
+                ensureCanvasKeepAwakeFallback();
+            }
+
+            if (keepAliveMp4) {
+                keepAliveMp4.addEventListener("error", () => {
+                    mp4FallbackTriggered = true;
+                    ensureCanvasKeepAwakeFallback();
+                });
+                const mp4Source = keepAliveMp4.querySelector("source");
+                if (mp4Source) {
+                    mp4Source.addEventListener("error", () => {
+                        mp4FallbackTriggered = true;
+                        ensureCanvasKeepAwakeFallback();
+                    });
+                }
+            }
+
             function keepScreenAwake() {
                 requestWakeLock();
                 ensureKeepAwakeVideo();
@@ -926,6 +980,13 @@
             });
 
             function requestDisplayFullscreen() {
+                if (keepAliveMp4 && !mp4FallbackTriggered) {
+                    try {
+                        mp4AudioUnlocked = true;
+                        keepAliveMp4.muted = false;
+                        keepAliveMp4.volume = 1.0;
+                    } catch (_err) { }
+                }
                 keepScreenAwake();
                 const el = document.documentElement;
                 if (document.fullscreenElement || document.webkitFullscreenElement) return;
