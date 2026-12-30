@@ -81,17 +81,27 @@ public sealed class SignageService : ISignageService
 
     public async Task<SignageMessage> SaveMessageAsync(SignageMessage message, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(message.Title))
+        message.SlideType = NormalizeSlideType(message.SlideType);
+        message.Title = (message.Title ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(message.Title)
+            && message.SlideType is not ("FullPhoto" or "PhotoSlideshow"))
+        {
             throw new ArgumentException("Title is required.");
+        }
 
-        message.Title = message.Title.Trim();
         message.ImageUrl = SanitizeImageUrl(message.ImageUrl);
         message.DurationSeconds = Math.Clamp(message.DurationSeconds, 3, 300);
         message.SlideDurationSeconds = Math.Clamp(message.SlideDurationSeconds, 2, 120);
-        message.SlideType = NormalizeSlideType(message.SlideType);
         message.Theme = string.Equals(message.Theme, "Default", StringComparison.OrdinalIgnoreCase)
             ? "Default"
             : NormalizeTheme(message.Theme);
+        message.PulseStyle = NormalizePulseStyle(message.PulseStyle);
+        message.PulseColor = NormalizePulseColor(message.PulseColor);
+        message.PulseSpeed = NormalizePulseSpeed(message.PulseSpeed);
+        message.EntranceAnimation = NormalizeEntranceAnimation(message.EntranceAnimation);
+        message.CardStyle = NormalizeCardStyle(message.CardStyle);
+        message.CardColor = NormalizeOptionalHexColor(message.CardColor);
+        message.TextSize = NormalizeTextSize(message.TextSize);
         message.ImageLayout = message.ImageLayout is "Overlay" ? "Overlay" : "Split";
         message.CustomerDisplayTitle = string.IsNullOrWhiteSpace(message.CustomerDisplayTitle)
             ? null
@@ -142,6 +152,13 @@ public sealed class SignageService : ISignageService
             existing.ImageUrl = message.ImageUrl;
             existing.SlideType = message.SlideType;
             existing.Theme = message.Theme;
+            existing.PulseStyle = message.PulseStyle;
+            existing.PulseColor = message.PulseColor;
+            existing.PulseSpeed = message.PulseSpeed;
+            existing.EntranceAnimation = message.EntranceAnimation;
+            existing.CardStyle = message.CardStyle;
+            existing.CardColor = message.CardColor;
+            existing.TextSize = message.TextSize;
             existing.ImageLayout = message.ImageLayout;
             existing.GalleryJson = message.GalleryJson;
             existing.SlideDurationSeconds = message.SlideDurationSeconds;
@@ -537,7 +554,14 @@ public sealed class SignageService : ISignageService
                 .Select(u => u!)
                 .ToList(),
             SlideDurationSeconds: Math.Clamp(m.SlideDurationSeconds, 2, 120),
-            DurationSeconds: Math.Clamp(m.DurationSeconds, 3, 300)
+            DurationSeconds: Math.Clamp(m.DurationSeconds, 3, 300),
+            PulseStyle: NormalizePulseStyle(m.PulseStyle),
+            PulseColor: NormalizePulseColor(m.PulseColor),
+            PulseSpeed: NormalizePulseSpeed(m.PulseSpeed),
+            EntranceAnimation: NormalizeEntranceAnimation(m.EntranceAnimation),
+            CardStyle: NormalizeCardStyle(m.CardStyle),
+            CardColor: NormalizeOptionalHexColor(m.CardColor),
+            TextSize: NormalizeTextSize(m.TextSize)
         )).ToList();
 
         var settingsDto = new SignageSettingsDto(
@@ -896,6 +920,78 @@ public sealed class SignageService : ISignageService
         "Emerald" => "Emerald",
         "Crimson" => "Crimson",
         "Gold" => "Gold",
+        "AlertRed" => "AlertRed",
+        "SpotlightGold" => "SpotlightGold",
+        "CleanLight" => "CleanLight",
+        "RoyalEvent" => "RoyalEvent",
+        "BrightGold" => "BrightGold",
+        "BrightBlue" => "BrightBlue",
+        "BrightGreen" => "BrightGreen",
+        "BrightCoral" => "BrightCoral",
         _ => "Gold"
     };
+
+    private static string NormalizeCardStyle(string? cardStyle) => cardStyle switch
+    {
+        "Open" => "Open",
+        "Colored" => "Colored",
+        "Poster" => "Poster",
+        _ => "Dark"
+    };
+
+    private static string NormalizeTextSize(string? textSize) => textSize switch
+    {
+        "Large" => "Large",
+        "ExtraLarge" => "ExtraLarge",
+        "Huge" => "Huge",
+        _ => "Normal"
+    };
+
+    private static string NormalizePulseStyle(string? style) => style switch
+    {
+        "BorderGlow" => "BorderGlow",
+        "AccentBar" => "AccentBar",
+        "AmbientGlow" => "AmbientGlow",
+        "CardPulse" => "CardPulse",
+        "TextPulse" => "TextPulse",
+        _ => "None"
+    };
+
+    private static string NormalizePulseSpeed(string? speed) => speed switch
+    {
+        "Slow" => "Slow",
+        "Alert" => "Alert",
+        _ => "Medium"
+    };
+
+    private static string NormalizeEntranceAnimation(string? anim) => anim switch
+    {
+        "PopIn" => "PopIn",
+        "SlideUp" => "SlideUp",
+        "Shimmer" => "Shimmer",
+        "ZoomOut" => "ZoomOut",
+        "SlideRight" => "SlideRight",
+        "Bounce" => "Bounce",
+        _ => "None"
+    };
+
+    private static string NormalizePulseColor(string? color)
+    {
+        return NormalizeOptionalHexColor(color) ?? "#fbbf24";
+    }
+
+    private static string? NormalizeOptionalHexColor(string? color)
+    {
+        if (string.IsNullOrWhiteSpace(color)) return null;
+        var trimmed = color.Trim();
+        if (trimmed.Length == 7 && trimmed[0] == '#')
+        {
+            for (var i = 1; i < 7; i++)
+            {
+                if (!Uri.IsHexDigit(trimmed[i])) return null;
+            }
+            return trimmed.ToLowerInvariant();
+        }
+        return null;
+    }
 }

@@ -17,7 +17,14 @@ public sealed record SignageSlideDto(
     string ImageLayout,
     List<string> GalleryUrls,
     int SlideDurationSeconds,
-    int DurationSeconds
+    int DurationSeconds,
+    string PulseStyle = "None",
+    string PulseColor = "#fbbf24",
+    string PulseSpeed = "Medium",
+    string EntranceAnimation = "None",
+    string CardStyle = "Dark",
+    string? CardColor = null,
+    string TextSize = "Normal"
 );
 
 public sealed record SignageSettingsDto(

@@ -32,9 +32,9 @@ public class SignageSettings
     [MaxLength(30)]
     public string TransitionStyle { get; set; } = "Fade";
 
-    public int DefaultDurationSeconds { get; set; } = 12;
+    public int DefaultDurationSeconds { get; set; } = 10;
 
-    public int DefaultPhotoSeconds { get; set; } = 5;
+    public int DefaultPhotoSeconds { get; set; } = 10;
 
     public bool ShowClock { get; set; } = true;
 

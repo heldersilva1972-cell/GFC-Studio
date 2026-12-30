@@ -24,11 +24,60 @@ public class SignageMessage
     public string SlideType { get; set; } = "Message";
 
     /// <summary>
-    /// Default | Gold | Midnight | Emerald | Crimson
+    /// Default | Gold | Midnight | Emerald | Crimson | AlertRed | SpotlightGold | CleanLight | RoyalEvent
     /// </summary>
     [Required]
     [MaxLength(30)]
     public string Theme { get; set; } = "Default";
+
+    /// <summary>
+    /// None | BorderGlow | AccentBar | AmbientGlow
+    /// </summary>
+    [Required]
+    [MaxLength(30)]
+    public string PulseStyle { get; set; } = "None";
+
+    /// <summary>
+    /// Hex color for pulsing border/glow effects (e.g., #fbbf24).
+    /// </summary>
+    [Required]
+    [MaxLength(20)]
+    public string PulseColor { get; set; } = "#fbbf24";
+
+    /// <summary>
+    /// Slow | Medium | Alert
+    /// </summary>
+    [Required]
+    [MaxLength(20)]
+    public string PulseSpeed { get; set; } = "Medium";
+
+    /// <summary>
+    /// None | PopIn | SlideUp | Shimmer
+    /// </summary>
+    [Required]
+    [MaxLength(30)]
+    public string EntranceAnimation { get; set; } = "None";
+
+    /// <summary>
+    /// Dark | Open | Colored | Poster
+    /// </summary>
+    [Required]
+    [MaxLength(30)]
+    public string CardStyle { get; set; } = "Dark";
+
+    /// <summary>
+    /// Optional hex color override for the message card background (e.g., #fde047).
+    /// When null/empty, uses the selected Theme and CardStyle default.
+    /// </summary>
+    [MaxLength(20)]
+    public string? CardColor { get; set; }
+
+    /// <summary>
+    /// Normal | Large | ExtraLarge | Huge
+    /// </summary>
+    [Required]
+    [MaxLength(20)]
+    public string TextSize { get; set; } = "Normal";
 
     /// <summary>
     /// Split | Overlay (applies to ImageWithText)
@@ -45,11 +94,11 @@ public class SignageMessage
     /// <summary>
     /// Seconds each photo displays inside a PhotoSlideshow slide.
     /// </summary>
-    public int SlideDurationSeconds { get; set; } = 5;
+    public int SlideDurationSeconds { get; set; } = 10;
 
     public int DisplayOrder { get; set; } = 0;
 
-    public int DurationSeconds { get; set; } = 12;
+    public int DurationSeconds { get; set; } = 10;
 
     public DateTime? StartDate { get; set; }
 
