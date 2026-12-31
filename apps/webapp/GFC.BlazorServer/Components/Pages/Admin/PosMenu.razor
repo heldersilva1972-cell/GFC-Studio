@@ -10,6 +10,7 @@
 @inject GFC.BlazorServer.Services.IToastService ToastService
 @inject NavigationManager Navigation
 @inject GFC.BlazorServer.Services.IBlazorSystemSettingsService SystemSettingsService
+@inject GFC.BlazorServer.Services.PosTelemetryStateService TelemetryService
 
 <PageTitle>POS Menu Manager | GFC</PageTitle>
 
@@ -4755,11 +4756,13 @@
         try
         {
             using var db = await DbFactory.CreateDbContextAsync();
-            var orig = await db.PosTerminals.FindAsync(t.Id);
+            var orig = await db.PosTerminals.IgnoreQueryFilters().FirstOrDefaultAsync(x => x.Id == t.Id);
             if (orig != null)
             {
-                orig.IsDeleted = true;
+                var termName = orig.TerminalName;
+                db.PosTerminals.Remove(orig);
                 await db.SaveChangesAsync();
+                TelemetryService.RemoveTerminal(termName);
                 await ToastService.ShowSuccess("Terminal deleted from active list.");
                 await LoadProfiles();
             }

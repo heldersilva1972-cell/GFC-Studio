@@ -9,22 +9,7 @@ window.GfcConnectivity = {
     },
 
     isOnline: async function () {
-        if (!navigator.onLine) {
-            return false;
-        }
-        try {
-            const controller = new AbortController();
-            const id = setTimeout(() => controller.abort(), 2000);
-            await fetch('https://www.google.com/favicon.ico', {
-                mode: 'no-cors',
-                cache: 'no-store',
-                signal: controller.signal
-            });
-            clearTimeout(id);
-            return true;
-        } catch (e) {
-            return false;
-        }
+        return navigator.onLine;
     },
 
     // [DIAGNOSTIC] Returns detailed state

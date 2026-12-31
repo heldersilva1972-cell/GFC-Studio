@@ -9,4 +9,5 @@ public class PosItemDto
     public int DisplayOrder { get; set; }
     public int ZReportGroup { get; set; }
     public decimal? UpstairsPrice { get; set; }
+    public decimal? DownstairsPrice { get; set; }
 }

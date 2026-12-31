@@ -117,6 +117,15 @@ public class PosTelemetryStateService
         return _latestSnapshots.Values.ToList();
     }
 
+    public void RemoveTerminal(string terminalName)
+    {
+        if (string.IsNullOrWhiteSpace(terminalName)) return;
+        var key = terminalName.Trim();
+        _latestSnapshots.TryRemove(key, out _);
+        _pendingResetRetries.TryRemove(key, out _);
+        _pendingForceSync.TryRemove(key, out _);
+    }
+
     public IReadOnlyList<PosDiagnosticEventEntry> GetHistory(string? terminalName = null)
     {
         var list = _eventHistory.OrderByDescending(e => e.Timestamp);

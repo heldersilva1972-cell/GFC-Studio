@@ -248,10 +248,28 @@ public class PosApiController : ControllerBase
                 using var db = await _dbFactory.CreateDbContextAsync();
                 var searchName = terminalName.Trim();
                 var terminal = await db.PosTerminals
-                    .FirstOrDefaultAsync(t => !t.IsDeleted && (t.TerminalName == searchName || t.TerminalName.ToLower() == searchName.ToLower()));
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(t => t.TerminalName == searchName || t.TerminalName.ToLower() == searchName.ToLower());
 
-                if (terminal != null)
+                if (terminal == null)
                 {
+                    terminal = new PosTerminal
+                    {
+                        TerminalName = searchName,
+                        MenuProfileId = null,
+                        LastSeenAt = DateTime.UtcNow,
+                        AppVersion = !string.IsNullOrWhiteSpace(appVersion) ? appVersion : null,
+                        LastUpdatedAt = !string.IsNullOrWhiteSpace(appVersion) ? DateTime.UtcNow : null
+                    };
+                    db.PosTerminals.Add(terminal);
+                    await db.SaveChangesAsync();
+                }
+                else
+                {
+                    if (terminal.IsDeleted)
+                    {
+                        terminal.IsDeleted = false;
+                    }
                     terminal.LastSeenAt = DateTime.UtcNow;
                     if (!string.IsNullOrWhiteSpace(appVersion))
                     {
@@ -264,9 +282,9 @@ public class PosApiController : ControllerBase
                     await db.SaveChangesAsync();
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                // Ignore background last-seen collision
+                _logger.LogWarning(ex, "Failed to update PosTerminal LastSeenAt for {TerminalName}", terminalName);
             }
         });
     }
@@ -286,6 +304,7 @@ public class PosApiController : ControllerBase
                 {
                     var searchName = terminalName.Trim();
                     var terminal = await db.PosTerminals
+                        .IgnoreQueryFilters()
                         .Include(t => t.MenuProfile)
                         .FirstOrDefaultAsync(t => t.TerminalName.Trim() == searchName);
                     
@@ -293,6 +312,7 @@ public class PosApiController : ControllerBase
                     if (terminal == null)
                     {
                         terminal = await db.PosTerminals
+                            .IgnoreQueryFilters()
                             .Include(t => t.MenuProfile)
                             .FirstOrDefaultAsync(t => t.TerminalName.ToLower().Trim() == searchName.ToLower());
                     }
@@ -314,10 +334,17 @@ public class PosApiController : ControllerBase
                         {
                             // Clean up tracking of the failed entity
                             db.Entry(terminal).State = EntityState.Detached;
-                            // Retrieve the one that was inserted by the concurrent request
+                            // Retrieve the one that was inserted by the concurrent request (or soft-deleted row)
                             terminal = await db.PosTerminals
+                                .IgnoreQueryFilters()
                                 .Include(t => t.MenuProfile)
                                 .FirstOrDefaultAsync(t => t.TerminalName.ToLower().Trim() == searchName.ToLower());
+                            if (terminal != null && terminal.IsDeleted)
+                            {
+                                terminal.IsDeleted = false;
+                                terminal.LastSeenAt = DateTime.UtcNow;
+                                await db.SaveChangesAsync();
+                            }
                             
                             _logger.LogWarning(innerEx, "Handled terminal creation conflict for {TerminalName}", searchName);
                         }
@@ -516,6 +543,7 @@ public class PosApiController : ControllerBase
                     }
 
                     decimal? upstairsPrice = upstairsPriceMap.TryGetValue(i.Id, out var uPrice) ? uPrice : null;
+                    decimal? downstairsPrice = downstairsPriceMap.TryGetValue(i.Id, out var dsPrice) ? dsPrice : null;
 
                     // If an item's RetailPrice was saved directly while on the Upstairs profile (no override row exists yet,
                     // or the terminal has no profile assigned and Downstairs has an explicit override), ensure price & upstairsPrice are distinct:
@@ -532,6 +560,17 @@ public class PosApiController : ControllerBase
                         upstairsPrice = i.RetailPrice;
                     }
 
+                    // If we are on an Upstairs-family profile and no explicit Downstairs override exists,
+                    // use the Master RetailPrice when it is lower than the current Upstairs price.
+                    bool isCurrentProfileUpstairs = profileName != null && (
+                        profileName.Contains("Upstairs", StringComparison.OrdinalIgnoreCase) ||
+                        profileName.Contains("Event", StringComparison.OrdinalIgnoreCase) ||
+                        profileName.Contains("Hall", StringComparison.OrdinalIgnoreCase));
+                    if (isCurrentProfileUpstairs && !downstairsPrice.HasValue && i.RetailPrice > 0 && i.RetailPrice < price)
+                    {
+                        downstairsPrice = i.RetailPrice;
+                    }
+
                     items.Add(new PosItemDto 
                     {
                         Id = i.Id,
@@ -540,7 +579,8 @@ public class PosApiController : ControllerBase
                         Category = cleanCat,
                         DisplayOrder = displayOrder,
                         ZReportGroup = effectiveZGroup,
-                        UpstairsPrice = upstairsPrice
+                        UpstairsPrice = upstairsPrice,
+                        DownstairsPrice = downstairsPrice
                     });
                 }
             }
