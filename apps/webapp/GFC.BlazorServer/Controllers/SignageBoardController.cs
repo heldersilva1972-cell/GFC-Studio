@@ -19,14 +19,19 @@ public sealed class SignageBoardController : ControllerBase
 {
     public const string TokenHeaderName = "X-Display-Token";
     private readonly ISignageService _signageService;
+    private readonly SignageDisplayStateService _displayState;
 
-    public SignageBoardController(ISignageService signageService)
+    public SignageBoardController(ISignageService signageService, SignageDisplayStateService displayState)
     {
         _signageService = signageService;
+        _displayState = displayState;
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetBoard(CancellationToken ct)
+    public async Task<IActionResult> GetBoard(
+        [FromQuery] string? vis = null,
+        [FromQuery] string? wl = null,
+        CancellationToken ct = default)
     {
         Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
         Response.Headers.Pragma = "no-cache";
@@ -40,7 +45,15 @@ public sealed class SignageBoardController : ControllerBase
         if (device is null)
             return StatusCode(StatusCodes.Status401Unauthorized);
 
+        bool? wakeLockActive = wl switch
+        {
+            "1" => true,
+            "0" => false,
+            _ => null
+        };
+
         await _signageService.RecordDeviceSeenAsync(device.Id, ct);
+        _displayState.RecordPoll(device.Id, vis, wakeLockActive);
 
         var board = await _signageService.GetActiveBoardAsync(ct);
         return Ok(board);

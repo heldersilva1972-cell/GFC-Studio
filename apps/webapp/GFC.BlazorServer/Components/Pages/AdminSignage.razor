@@ -8,6 +8,7 @@
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.Extensions.Options
 @inject ISignageService SignageService
+@inject SignageDisplayStateService DisplayStateService
 @inject IOptionsMonitor<SignageOptions> SignageOptionsMonitor
 @inject AuthenticationStateProvider AuthStateProvider
 @inject IJSRuntime JS
@@ -45,6 +46,28 @@
             </button>
         </div>
     </div>
+
+    @if (!_isLoading && _devices.Any())
+    {
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3 px-2 py-2 bg-light border rounded">
+            <span class="small fw-bold text-muted text-uppercase me-1">
+                <i class="bi bi-display me-1"></i>Registered TVs:
+            </span>
+            @foreach (var d in _devices)
+            {
+                var status = GetDeviceStatus(d);
+                <button type="button"
+                        class="btn btn-sm d-inline-flex align-items-center gap-1 py-0 px-2 rounded-pill border @status.PillClass"
+                        style="font-size: 0.78rem;"
+                        title="@status.Tooltip"
+                        @onclick='() => SwitchTabAsync("devices")'>
+                    <span class="rounded-circle d-inline-block @status.DotClass" style="width: 8px; height: 8px;"></span>
+                    <span class="fw-semibold">@d.DeviceName</span>
+                    <span class="opacity-75">· @status.Label</span>
+                </button>
+            }
+        </div>
+    }
 
     @if (!string.IsNullOrEmpty(_toastMessage))
     {
@@ -1306,7 +1329,7 @@
                                     <tbody>
                                         @foreach (var d in _devices)
                                         {
-                                            var isOnline = d.IsEnabled && d.LastSeenAt.HasValue && (DateTime.UtcNow - d.LastSeenAt.Value).TotalMinutes <= 3;
+                                            var status = GetDeviceStatus(d);
                                             <tr>
                                                 <td>
                                                     <strong>@d.DeviceName</strong>
@@ -1316,18 +1339,7 @@
                                                     }
                                                 </td>
                                                 <td>
-                                                    @if (!d.IsEnabled)
-                                                    {
-                                                        <span class="badge bg-danger">Revoked</span>
-                                                    }
-                                                    else if (isOnline)
-                                                    {
-                                                        <span class="badge bg-success">Online</span>
-                                                    }
-                                                    else
-                                                    {
-                                                        <span class="badge bg-secondary">Offline</span>
-                                                    }
+                                                    <span class="badge @status.BadgeClass" title="@status.Tooltip">@status.Label</span>
                                                 </td>
                                                 <td>
                                                     <small>@(d.LastSeenAt.HasValue ? d.LastSeenAt.Value.ToLocalTime().ToString("g") : "Never")</small>
@@ -2221,6 +2233,7 @@
     private int _previewIndex;
     private int _previewPhotoIndex;
     private System.Threading.Timer? _previewTimer;
+    private System.Threading.Timer? _deviceStatusTimer;
 
     protected override async Task OnInitializedAsync()
     {
@@ -2232,6 +2245,21 @@
         }
         catch { }
         await ReloadAllAsync();
+
+        // Keep Registered TV online/visibility status fresh every 30s without leaving the page
+        _deviceStatusTimer = new System.Threading.Timer(async _ =>
+        {
+            try
+            {
+                var latest = await SignageService.GetAllDevicesAsync();
+                await InvokeAsync(() =>
+                {
+                    _devices = latest;
+                    StateHasChanged();
+                });
+            }
+            catch { }
+        }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
     }
 
     private async Task SwitchTabAsync(string tab)
@@ -3309,9 +3337,43 @@
         }
     }
 
+    private (string Label, string BadgeClass, string PillClass, string DotClass, string Tooltip) GetDeviceStatus(SignageDevice d)
+    {
+        var lastSeenText = d.LastSeenAt.HasValue ? d.LastSeenAt.Value.ToLocalTime().ToString("g") : "Never";
+        if (!d.IsEnabled)
+        {
+            return ("Revoked", "bg-danger text-white", "bg-danger text-white border-danger", "bg-white", $"Revoked · Last seen: {lastSeenText}");
+        }
+
+        var isOnline = d.LastSeenAt.HasValue && (DateTime.UtcNow - d.LastSeenAt.Value).TotalMinutes <= 3;
+        if (!isOnline)
+        {
+            return ("Offline", "bg-secondary text-white", "bg-white text-dark border-secondary", "bg-secondary", $"Offline · Last seen: {lastSeenText}");
+        }
+
+        var live = DisplayStateService.GetState(d.Id);
+        var wakeNote = live?.WakeLockActive switch
+        {
+            true => " · Wake lock ON",
+            false => " · Wake lock OFF",
+            _ => ""
+        };
+
+        if (live?.VisibilityState == "hidden")
+        {
+            return ("Hidden / Sleep", "bg-warning text-dark", "bg-warning text-dark border-warning", "bg-dark",
+                $"Polling in background, but tab is hidden/sleeping{wakeNote} · Last seen: {lastSeenText}");
+        }
+
+        var label = live?.VisibilityState == "visible" ? "Displaying" : "Online";
+        return (label, "bg-success text-white", "bg-success text-white border-success", "bg-white",
+            $"{label}{wakeNote} · Last seen: {lastSeenText}");
+    }
+
     public void Dispose()
     {
         _previewTimer?.Dispose();
         _toastTimer?.Dispose();
+        _deviceStatusTimer?.Dispose();
     }
 }

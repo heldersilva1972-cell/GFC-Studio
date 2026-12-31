@@ -14,5 +14,6 @@ public record UserListItemDto(
     string? Notes,
     string? Email = null,
     bool IsDirector = false,
-    string? CardNumber = null);
+    string? CardNumber = null,
+    int? LatestDirectorYear = null);
 

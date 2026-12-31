@@ -8658,8 +8658,8 @@
         Connectivity.ConnectivityChanged += OnConnectivityChanged;
         PosService.OutboxChanged += OnOutboxChanged;
         PosService.MenuRefreshed += OnMenuRefreshed;
-        PosService.EventIdRemapped += OnEventIdRemapped;
-        
+        PosService.AuthorizedUsersRefreshed += OnAuthorizedUsersRefreshed;
+        PosService.AuthorizedUsersRefreshed += OnAuthorizedUsersRefreshed;
         // [AUTO-REFRESH] Start auth polling and card scanner immediately so RFID login is ready right away
         _ = StartAuthPolling();
         _ = StartTokenCountSyncLoop();
@@ -8744,6 +8744,8 @@
         if (user != null)
         {
             Console.WriteLine($"[POS] CARD AUTH SUCCESS: {user.Username}");
+            PosTelemetryLogger.Log("CardAuth", "Info", $"Card login: {user.Username} (Access Card #{cardNumber.Trim()})");
+            _ = PosService.SendTelemetryHeartbeatAsync();
             
             // Reset forgot-card grace counter — card scan restores full access
             var graceKey = $"gfc_grace_{user.Username.ToLower().Replace(" ", "_")}";
@@ -8768,7 +8770,11 @@
         }
         else
         {
-            Console.WriteLine($"[POS] CARD AUTH FAILED: No match for {cardNumber}");
+            var totalOps = AuthorizedUsers?.Count ?? 0;
+            var opsWithCards = AuthorizedUsers?.Count(u => !string.IsNullOrWhiteSpace(u.CardNumber)) ?? 0;
+            Console.WriteLine($"[POS] CARD AUTH FAILED: No match for {cardNumber} (Operators loaded: {totalOps}, with card: {opsWithCards})");
+            PosTelemetryLogger.Log("CardAuth", "Warning", $"Unknown card scanned: '{cardNumber.Trim()}' (Operators loaded: {totalOps}, with card: {opsWithCards})");
+            _ = PosService.SendTelemetryHeartbeatAsync();
             Toast.ShowWarning($"UNKNOWN CARD: {cardNumber}");
         }
     }
@@ -9040,6 +9046,8 @@
         remaining--;
         await JSRuntime.InvokeVoidAsync("localStorage.setItem", graceKey, remaining.ToString());
         Console.WriteLine($"[POS] FORGOT-CARD LOGIN: {user.Username} — {remaining} grace login(s) remaining.");
+        PosTelemetryLogger.Log("CardAuth", "Warning", $"Forgot card login: {user.Username} ({remaining} grace login(s) remaining)");
+        _ = PosService.SendTelemetryHeartbeatAsync();
 
         _showForgotCard = false;
 
@@ -9135,6 +9143,16 @@
         });
     }
 
+    private void OnAuthorizedUsersRefreshed(List<UserListItemDto> freshUsers)
+    {
+        if (freshUsers == null || !freshUsers.Any()) return;
+        InvokeAsync(() =>
+        {
+            AuthorizedUsers = freshUsers;
+            StateHasChanged();
+        });
+    }
+
     private void OnEventIdRemapped(int tempId, int realId)
     {
         InvokeAsync(async () =>
@@ -9173,6 +9191,7 @@
         Connectivity.ConnectivityChanged -= OnConnectivityChanged;
         PosService.OutboxChanged -= OnOutboxChanged;
         PosService.MenuRefreshed -= OnMenuRefreshed;
+        PosService.AuthorizedUsersRefreshed -= OnAuthorizedUsersRefreshed;
         PosService.EventIdRemapped -= OnEventIdRemapped;
     }
 

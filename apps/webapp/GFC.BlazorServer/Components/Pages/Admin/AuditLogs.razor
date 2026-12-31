@@ -109,6 +109,7 @@ else
                     <tr>
                         <th class="ps-3 bg-light" style="position: sticky; top: 0; width: 130px; z-index: 11;">Timestamp</th>
                         <th class="bg-light" style="position: sticky; top: 0; z-index: 11;">Action</th>
+                        <th class="bg-light" style="position: sticky; top: 0; width: 105px; z-index: 11;">App</th>
                         <th class="bg-light" style="position: sticky; top: 0; z-index: 11;">Performed By</th>
                         <th class="bg-light" style="position: sticky; top: 0; z-index: 11;">Target</th>
                         <th class="bg-light" style="position: sticky; top: 0; z-index: 11;">Details</th>
@@ -118,12 +119,22 @@ else
                 <tbody>
                     @foreach (var log in _logs)
                     {
-                        var detailsText = GetDetailsPreview(log.Details, out var tooltip);
+                        var detailsText = GetDetailsPreview(log.Details, out var tooltip, out var appSource, out var appBadgeClass);
                         <tr>
                             <td class="ps-3 small text-muted">@ToClubLocal(log.TimestampUtc).ToString("MM/dd HH:mm")</td>
-                            <td><span class="badge bg-light text-dark border">@log.Action</span></td>
+                            <td><span class="badge border @GetActionBadgeClass(log.Action)">@log.Action</span></td>
+                            <td>
+                                @if (!string.IsNullOrEmpty(appSource))
+                                {
+                                    <span class="badge @appBadgeClass">@appSource</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted small">—</span>
+                                }
+                            </td>
                             <td class="small fw-bold">@log.PerformedByDisplayName</td>
-                            <td class="small">@log.TargetDisplayName</td>
+                            <td class="small">@GetTargetDisplay(log)</td>
                             <td class="small text-muted" title="@tooltip">@detailsText</td>
                             <td class="small text-end pe-3 font-monospace">@(log.DurationSeconds > 0 ? $"{log.DurationSeconds}s" : "-")</td>
                         </tr>
@@ -287,15 +298,40 @@ else
         return new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Local)).ToUniversalTime();
     }
 
-    private static string GetDetailsPreview(string? details, out string? tooltip)
+    private static string GetDetailsPreview(string? details, out string? tooltip, out string? appSource, out string appBadgeClass)
     {
         tooltip = null;
+        appSource = null;
+        appBadgeClass = "";
         if (string.IsNullOrWhiteSpace(details))
         {
             return "--";
         }
 
         var trimmed = details.Trim();
+        if (trimmed.StartsWith("[Web App]", StringComparison.OrdinalIgnoreCase))
+        {
+            appSource = "Web App";
+            appBadgeClass = "bg-primary text-white";
+            trimmed = trimmed["[Web App]".Length..].Trim();
+        }
+        else if (trimmed.StartsWith("[Mobile App]", StringComparison.OrdinalIgnoreCase))
+        {
+            appSource = "Mobile App";
+            appBadgeClass = "bg-info text-dark";
+            trimmed = trimmed["[Mobile App]".Length..].Trim();
+        }
+        else if (trimmed.StartsWith("[POS App]", StringComparison.OrdinalIgnoreCase))
+        {
+            appSource = "POS App";
+            appBadgeClass = "bg-dark text-white";
+            trimmed = trimmed["[POS App]".Length..].Trim();
+        }
+
+        if (string.IsNullOrWhiteSpace(trimmed) || string.Equals(trimmed, "IP: unknown", StringComparison.OrdinalIgnoreCase))
+        {
+            return "--";
+        }
         if (trimmed.Length <= 120)
         {
             return trimmed;
@@ -303,6 +339,34 @@ else
 
         tooltip = trimmed;
         return $"{trimmed[..120]}...";
+    }
+
+    private static string GetActionBadgeClass(string? action)
+    {
+        if (string.IsNullOrWhiteSpace(action)) return "bg-light text-dark";
+        if (action.Equals("PosCardAuthFailed", StringComparison.OrdinalIgnoreCase) ||
+            action.Contains("Suspicious", StringComparison.OrdinalIgnoreCase))
+            return "bg-danger text-white border-danger";
+        if (action.Equals("PosForgotCardLogin", StringComparison.OrdinalIgnoreCase) ||
+            action.Equals("PosAuthSync", StringComparison.OrdinalIgnoreCase))
+            return "bg-warning text-dark border-warning";
+        if (action.StartsWith("Login Success", StringComparison.OrdinalIgnoreCase) ||
+            action.Equals("CardLogin", StringComparison.OrdinalIgnoreCase) ||
+            action.Equals("PosCardLogin", StringComparison.OrdinalIgnoreCase))
+            return "bg-success text-white border-success";
+        return "bg-light text-dark";
+    }
+
+    private static string GetTargetDisplay(AuditLogRecord log)
+    {
+        // On self-actions like logins (PerformedBy == Target), avoid repeating the same name
+        if (log.PerformedByUserId.HasValue && log.TargetUserId.HasValue &&
+            log.PerformedByUserId.Value == log.TargetUserId.Value &&
+            !log.TargetMemberId.HasValue)
+        {
+            return "—";
+        }
+        return log.TargetDisplayName;
     }
 
     private DateTime ToClubLocal(DateTime utcTime)

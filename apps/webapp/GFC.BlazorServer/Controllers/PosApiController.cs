@@ -1,6 +1,7 @@
 using GFC.Core.Interfaces;
 using GFC.Core.Models;
 using GFC.Core.DTOs;
+using GFC.Core.Services;
 using GFC.BlazorServer.Data;
 using GFC.BlazorServer.Data.Entities;
 using GFC.BlazorServer.Services;
@@ -21,6 +22,7 @@ public class PosApiController : ControllerBase
     private readonly IPagePermissionRepository _pagePermissionRepo;
     private readonly PosSyncLogService _syncLog;
     private readonly PosTelemetryStateService _telemetryService;
+    private readonly IAuditLogger _auditLogger;
 
     [HttpGet("debug-pages")]
     public async Task<IActionResult> DebugPages()
@@ -170,7 +172,8 @@ public class PosApiController : ControllerBase
         ILogger<PosApiController> logger,
         IPagePermissionRepository pagePermissionRepo,
         PosSyncLogService syncLog,
-        PosTelemetryStateService telemetryService)
+        PosTelemetryStateService telemetryService,
+        IAuditLogger auditLogger)
     {
         _dbFactory = dbFactory;
         _liquorService = liquorService;
@@ -178,6 +181,7 @@ public class PosApiController : ControllerBase
         _pagePermissionRepo = pagePermissionRepo;
         _syncLog = syncLog;
         _telemetryService = telemetryService;
+        _auditLogger = auditLogger;
     }
 
     [HttpPost("telemetry")]
@@ -191,6 +195,36 @@ public class PosApiController : ControllerBase
         var termName = telemetry.TerminalName.Trim();
         _telemetryService.UpdateTelemetry(telemetry);
         TouchTerminalLastSeen(termName, telemetry.AppVersion);
+
+        // Persist POS card-auth and operator-sync events to AuditLogs so they survive restarts
+        if (telemetry.DiagnosticEvents != null && telemetry.DiagnosticEvents.Any())
+        {
+            foreach (var ev in telemetry.DiagnosticEvents)
+            {
+                if (string.Equals(ev.Category, "CardAuth", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(ev.Category, "Auth", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        var action = AuditLogActions.PosAuthSync;
+                        if (string.Equals(ev.Category, "CardAuth", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (ev.Message != null && ev.Message.StartsWith("Card login:", StringComparison.OrdinalIgnoreCase))
+                                action = AuditLogActions.PosCardLogin;
+                            else if (ev.Message != null && ev.Message.StartsWith("Forgot card login:", StringComparison.OrdinalIgnoreCase))
+                                action = AuditLogActions.PosForgotCardLogin;
+                            else
+                                action = AuditLogActions.PosCardAuthFailed;
+                        }
+                        _auditLogger.Log(action, null, null, $"[POS App] [{termName}] {ev.Message}");
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to persist POS {Category} diagnostic event to AuditLogs for terminal {Terminal}", ev.Category, termName);
+                    }
+                }
+            }
+        }
 
         var resetCmd = _telemetryService.ConsumeResetRetries(termName);
         var forceSyncCmd = _telemetryService.ConsumeForceSync(termName);

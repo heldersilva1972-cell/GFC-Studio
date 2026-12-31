@@ -191,12 +191,32 @@ public class MobileAuthController : ControllerBase
         }
     }
 
+    private string? ResolveClientIp(string? fallbackIp = null)
+    {
+        if (Request.Headers.TryGetValue("CF-Connecting-IP", out var cfIp) && !string.IsNullOrWhiteSpace(cfIp))
+            return cfIp.ToString().Trim();
+
+        if (Request.Headers.TryGetValue("X-Forwarded-For", out var xff) && !string.IsNullOrWhiteSpace(xff))
+        {
+            var first = xff.ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(first))
+                return first;
+        }
+
+        var remoteIp = HttpContext.Connection.RemoteIpAddress?.ToString();
+        if (!string.IsNullOrWhiteSpace(remoteIp))
+            return remoteIp;
+
+        return string.IsNullOrWhiteSpace(fallbackIp) ? null : fallbackIp.Trim();
+    }
+
     [HttpPost("login")]
     public async Task<ActionResult<GFC.Core.Models.GfcLoginResult>> Login([FromBody] LoginRequest request)
     {
         try
         {
-            var result = await _authStateProvider.LoginAsync(request.Username, request.Password, request.RememberDevice, request.IpAddress);
+            var clientIp = ResolveClientIp(request.IpAddress);
+            var result = await _authStateProvider.LoginAsync(request.Username, request.Password, request.RememberDevice, clientIp, "Mobile App");
             return Ok(result);
         }
         catch (Exception ex)
@@ -226,7 +246,8 @@ public class MobileAuthController : ControllerBase
     {
         try
         {
-            var result = await _authStateProvider.LoginWithUserAsync(userId);
+            var clientIp = ResolveClientIp();
+            var result = await _authStateProvider.LoginWithUserAsync(userId, clientIp, "Mobile App", "Quick-Login");
             return Ok(result);
         }
         catch (Exception ex)

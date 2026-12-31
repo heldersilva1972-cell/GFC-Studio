@@ -108,6 +108,12 @@ public static class AuditLogActions
     public const string LoginSuccessPassword = "Login Success (Password)";
     public const string LoginSuccessMagicLink = "Login Success (Magic Link)";
     public const string LoginSuccessPasskey = "Login Success (Passkey)";
+    public const string LoginSuccessAccessCard = "Login Success (Access Card)";
+    public const string LoginSuccessQuickLogin = "Login Success (Quick-Login)";
+    public const string PosCardLogin = "PosCardLogin";
+    public const string PosForgotCardLogin = "PosForgotCardLogin";
+    public const string PosCardAuthFailed = "PosCardAuthFailed";
+    public const string PosAuthSync = "PosAuthSync";
     public const string PasswordResetSelf = "Self-Service Password Reset";
     public const string PasswordResetAdmin = "Admin Password Reset";
     public const string AdminUserCreated = "Admin User Created";
@@ -162,6 +168,8 @@ public static class AuditLogActions
     public static string[] All => new[]
     {
         LoginSuccessPassword, LoginSuccessMagicLink, LoginSuccessPasskey,
+        LoginSuccessAccessCard, LoginSuccessQuickLogin,
+        PosCardLogin, PosForgotCardLogin, PosCardAuthFailed, PosAuthSync,
         PasswordResetSelf, PasswordResetAdmin, AdminUserCreated, AccessRevoked, UserManagementChanged,
         MemberAdded, MemberUpdated, MemberDeleted, MemberArchived, MemberStatusChanged, LifeStatusChanged, DirectorRoleChanged,
         DuesPaymentAdded, DuesPaymentUpdated, DuesAdvancedAdded, DuesChanged, DuesWaiverAdded, DuesWaiverDeleted, DuesWaiverRemoved,

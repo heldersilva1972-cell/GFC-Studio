@@ -31,6 +31,7 @@ public class PosTerminalService : IPosTerminalService, IDisposable
 
     public event Action? OutboxChanged;
     public event Action<PosMenuDto>? MenuRefreshed;
+    public event Action<List<UserListItemDto>>? AuthorizedUsersRefreshed;
     public event Action<int, int>? EventIdRemapped;
 
     public int PendingSalesCount  { get; private set; }
@@ -945,13 +946,17 @@ public class PosTerminalService : IPosTerminalService, IDisposable
                 var users = JsonSerializer.Deserialize<List<UserListItemDto>>(cached, _jsonOptions);
                 if (users != null && users.Any())
                 {
-                    // Trigger background refresh
+                    // Trigger background refresh that also updates in-memory listeners
                     _ = Task.Run(async () => await RefreshAuthorizedUsersCacheAsync());
                     return users;
                 }
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[POS] GetAuthorizedUsersAsync cache read error: {ex.Message}");
+            PosTelemetryLogger.Log("Auth", "Warning", $"Failed reading cached authorized users: {ex.Message}");
+        }
 
         var freshUsers = await RefreshAuthorizedUsersCacheAsync();
         if (freshUsers == null || !freshUsers.Any())
@@ -959,6 +964,7 @@ public class PosTerminalService : IPosTerminalService, IDisposable
             // Seed a local offline fallback operator so developers/operators are never locked out 
             // when cache is cleared and server is offline.
             Console.WriteLine("[POS] Server offline and no cached users found. Seeding local offline fallback operator...");
+            PosTelemetryLogger.Log("Auth", "Warning", "No cached users and server unreachable; using offline fallback operator.");
             var fallbackUser = new UserListItemDto(1, "GFC", true, true, null, null, null, "OFFLINE OVERRIDE", null, true, null);
             return new List<UserListItemDto> { fallbackUser };
         }
@@ -975,11 +981,21 @@ public class PosTerminalService : IPosTerminalService, IDisposable
                 if (users != null && users.Any())
                 {
                     await _js.InvokeVoidAsync("window.gfcSetAsync", AuthorizedUsersKey, users);
+                    AuthorizedUsersRefreshed?.Invoke(users);
                     return users;
+                }
+                else
+                {
+                    Console.WriteLine("[POS] RefreshAuthorizedUsersCacheAsync: Server returned empty authorized user list.");
+                    PosTelemetryLogger.Log("Auth", "Warning", "Server returned empty authorized user list from api/pos/users.");
                 }
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[POS] RefreshAuthorizedUsersCacheAsync error: {ex.Message}");
+            PosTelemetryLogger.Log("Auth", "Warning", $"Failed to refresh authorized users from server: {ex.Message}");
+        }
         return new List<UserListItemDto>();
     }
 

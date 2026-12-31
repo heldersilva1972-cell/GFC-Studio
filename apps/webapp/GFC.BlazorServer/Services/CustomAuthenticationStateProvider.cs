@@ -328,9 +328,9 @@ public class CustomAuthenticationStateProvider : AuthenticationStateProvider, ID
         return new ClaimsPrincipal(identity);
     }
 
-    public async Task<GFC.Core.Models.GfcLoginResult> LoginAsync(string username, string password, bool rememberDevice, string? ipAddress = null)
+    public async Task<GFC.Core.Models.GfcLoginResult> LoginAsync(string username, string password, bool rememberDevice, string? ipAddress = null, string? source = null)
     {
-        var result = await _authenticationService.LoginAsync(username, password, ipAddress, rememberDevice);
+        var result = await _authenticationService.LoginAsync(username, password, ipAddress, rememberDevice, source);
         if (result.Success)
         {
             _userSessionService.SetLoginTime(DateTime.UtcNow);
@@ -376,9 +376,9 @@ public class CustomAuthenticationStateProvider : AuthenticationStateProvider, ID
         return result;
     }
 
-    public async Task<GfcLoginResult> LoginWithUserAsync(int userId, string? ipAddress = null)
+    public async Task<GfcLoginResult> LoginWithUserAsync(int userId, string? ipAddress = null, string? source = null, string? authMethod = null, string? authDetail = null)
     {
-        var result = await _authenticationService.LoginMagicLinkAsync(userId, ipAddress);
+        var result = await _authenticationService.LoginMagicLinkAsync(userId, ipAddress, source, authMethod, authDetail);
         if (result.Success)
         {
             _userSessionService.SetLoginTime(DateTime.UtcNow);
@@ -388,9 +388,9 @@ public class CustomAuthenticationStateProvider : AuthenticationStateProvider, ID
         return result;
     }
 
-    public async Task<GfcLoginResult> LoginWithPasskeyAsync(string username, string? ipAddress = null)
+    public async Task<GfcLoginResult> LoginWithPasskeyAsync(string username, string? ipAddress = null, string? source = null)
     {
-        var result = await _authenticationService.LoginWithPasskeyAsync(username, ipAddress);
+        var result = await _authenticationService.LoginWithPasskeyAsync(username, ipAddress, source);
         if (result.Success)
         {
             _userSessionService.SetLoginTime(DateTime.UtcNow);

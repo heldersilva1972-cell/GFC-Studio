@@ -46,7 +46,7 @@ public class AuthenticationService : IAuthenticationService
         _pagePermissionRepository = pagePermissionRepository ?? throw new ArgumentNullException(nameof(pagePermissionRepository));
     }
 
-    public async Task<GfcLoginResult> LoginAsync(string username, string password, string? ipAddress = null, bool rememberDevice = false)
+    public async Task<GfcLoginResult> LoginAsync(string username, string password, string? ipAddress = null, bool rememberDevice = false, string? source = null)
     {
         username = username?.Trim() ?? string.Empty;
         _currentUser = null;
@@ -140,7 +140,7 @@ public class AuthenticationService : IAuthenticationService
                 deviceToken = await GenerateAndSaveDeviceTokenAsync(user.UserId, ipAddress, null);
             }
 
-            _auditLogger.Log(AuditLogActions.LoginSuccessPassword, user.UserId, user.UserId, $"IP: {ipAddress ?? "unknown"}");
+            _auditLogger.Log(AuditLogActions.LoginSuccessPassword, user.UserId, user.UserId, FormatLoginDetails(source, "Password", ipAddress));
 
             return PopulatePermissions(new GfcLoginResult
             {
@@ -274,7 +274,7 @@ public class AuthenticationService : IAuthenticationService
         });
     }
 
-    public async Task<GfcLoginResult> LoginMagicLinkAsync(int userId, string? ipAddress = null)
+    public async Task<GfcLoginResult> LoginMagicLinkAsync(int userId, string? ipAddress = null, string? source = null, string? authMethod = null, string? authDetail = null)
     {
         _currentUser = null;
         var user = _userRepository.GetById(userId);
@@ -302,9 +302,16 @@ public class AuthenticationService : IAuthenticationService
 
         _currentUser = user;
         _userRepository.UpdateLastLogin(user.UserId, DateTime.UtcNow);
-        await SafeLogLogin(user.Username, user.UserId, true, ipAddress, "Magic Link login successful");
+        var methodLabel = string.IsNullOrWhiteSpace(authMethod) ? "Magic Link" : authMethod;
+        var action = methodLabel switch
+        {
+            "Access Card" => AuditLogActions.LoginSuccessAccessCard,
+            "Quick-Login" => AuditLogActions.LoginSuccessQuickLogin,
+            _ => AuditLogActions.LoginSuccessMagicLink
+        };
+        await SafeLogLogin(user.Username, user.UserId, true, ipAddress, $"{methodLabel} login successful");
         
-        _auditLogger.Log(AuditLogActions.LoginSuccessMagicLink, user.UserId, user.UserId, $"IP: {ipAddress ?? "unknown"}");
+        _auditLogger.Log(action, user.UserId, user.UserId, FormatLoginDetails(source, methodLabel, ipAddress, authDetail));
 
         // [NEW] Magic Link logins on mobile must also return a device token for trust
         var deviceToken = await GenerateAndSaveDeviceTokenAsync(user.UserId, ipAddress, "MagicLink");
@@ -318,7 +325,7 @@ public class AuthenticationService : IAuthenticationService
         });
     }
 
-    public async Task<GfcLoginResult> LoginWithPasskeyAsync(string username, string? ipAddress = null)
+    public async Task<GfcLoginResult> LoginWithPasskeyAsync(string username, string? ipAddress = null, string? source = null)
     {
         _currentUser = null;
         var user = _userRepository.GetByUsername(username);
@@ -334,7 +341,7 @@ public class AuthenticationService : IAuthenticationService
         _userRepository.UpdateLastLogin(user.UserId, DateTime.UtcNow);
         await SafeLogLogin(user.Username, user.UserId, true, ipAddress, "Passkey login successful");
         
-        _auditLogger.Log(AuditLogActions.LoginSuccessPasskey, user.UserId, user.UserId, $"IP: {ipAddress ?? "unknown"}");
+        _auditLogger.Log(AuditLogActions.LoginSuccessPasskey, user.UserId, user.UserId, FormatLoginDetails(source, "Passkey", ipAddress));
 
         // [NEW] Passkey logins on mobile must also return a device token for trust
         var deviceToken = await GenerateAndSaveDeviceTokenAsync(user.UserId, ipAddress, "Passkey");
@@ -582,6 +589,23 @@ public class AuthenticationService : IAuthenticationService
             }
         }
         return result;
+    }
+
+    private static string FormatLoginDetails(string? source, string method, string? ipAddress, string? authDetail = null)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(source))
+            parts.Add($"[{source.Trim()}]");
+
+        var methodText = !string.IsNullOrWhiteSpace(authDetail) ? authDetail.Trim() : method;
+        parts.Add(methodText);
+
+        var hasIp = !string.IsNullOrWhiteSpace(ipAddress) &&
+                    !string.Equals(ipAddress.Trim(), "unknown", StringComparison.OrdinalIgnoreCase);
+        if (hasIp)
+            parts.Add($"· IP: {ipAddress!.Trim()}");
+
+        return string.Join(" ", parts);
     }
 
     private static string GenerateSecureToken()

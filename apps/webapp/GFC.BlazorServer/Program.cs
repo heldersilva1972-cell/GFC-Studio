@@ -239,6 +239,7 @@ public class Program
         // Digital Signage / TV Message Board
         builder.Services.Configure<SignageOptions>(builder.Configuration.GetSection(SignageOptions.SectionName));
         builder.Services.AddScoped<ISignageService, SignageService>();
+        builder.Services.AddSingleton<SignageDisplayStateService>();
 
         // Authentication services
         builder.Services.AddScoped<IAuthenticationService, AuthenticationService>();

@@ -19,6 +19,7 @@ public interface IPosTerminalService
     Task SaveZReportAsync(PosZReportDto report);
     event Action? OutboxChanged;
     event Action<PosMenuDto>? MenuRefreshed;
+    event Action<List<UserListItemDto>>? AuthorizedUsersRefreshed;
     event Action<int, int>? EventIdRemapped;
     int TotalPendingCount { get; }
     int PendingSalesCount { get; }

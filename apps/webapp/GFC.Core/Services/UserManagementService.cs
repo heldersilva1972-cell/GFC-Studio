@@ -169,11 +169,16 @@ public class UserManagementService : IUserManagementService
         var currentYear = DateTime.Now.Year;
         var currentDirectors = new HashSet<int>();
         var prevDirectors = new HashSet<int>();
+        var latestDirectorYearByMember = new Dictionary<int, int>();
         
         try 
         {
-            currentDirectors = _boardRepository.GetAssignmentsByYear(currentYear).Select(a => a.MemberID).ToHashSet();
-            prevDirectors = _boardRepository.GetAssignmentsByYear(currentYear - 1).Select(a => a.MemberID).ToHashSet();
+            var allAssignments = _boardRepository.GetAllAssignments();
+            currentDirectors = allAssignments.Where(a => a.TermYear == currentYear).Select(a => a.MemberID).ToHashSet();
+            prevDirectors = allAssignments.Where(a => a.TermYear == currentYear - 1).Select(a => a.MemberID).ToHashSet();
+            latestDirectorYearByMember = allAssignments
+                .GroupBy(a => a.MemberID)
+                .ToDictionary(g => g.Key, g => g.Max(a => a.TermYear));
         }
         catch { /* Fallback to empty if table fails */ }
 
@@ -183,6 +188,7 @@ public class UserManagementService : IUserManagementService
         {
             string? memberName = null;
             bool isDirector = false;
+            int? latestDirectorYear = null;
             
             if (user.MemberId.HasValue && allMembers.TryGetValue(user.MemberId.Value, out var member))
             {
@@ -193,6 +199,11 @@ public class UserManagementService : IUserManagementService
                 if (!isDirector && confirmation == null)
                 {
                     isDirector = prevDirectors.Contains(user.MemberId.Value);
+                }
+
+                if (latestDirectorYearByMember.TryGetValue(user.MemberId.Value, out var maxYear))
+                {
+                    latestDirectorYear = maxYear;
                 }
             }
 
@@ -206,7 +217,9 @@ public class UserManagementService : IUserManagementService
                 user.LastLoginDate,
                 user.Notes,
                 user.Email,
-                isDirector));
+                isDirector,
+                null,
+                latestDirectorYear));
         }
 
         return result;

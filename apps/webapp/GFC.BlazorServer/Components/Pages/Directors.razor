@@ -10,6 +10,8 @@
 @using GFC.Core.Services
 @inject IBoardRepository BoardRepository
 @inject IMemberRepository MemberRepository
+@inject IDuesRepository DuesRepository
+@inject IDuesWaiverRepository DuesWaiverRepository
 @inject IHistoryRepository HistoryRepository
 @inject IBoardTermConfirmationService BoardTermConfirmationService
 @inject IUserManagementService UserManagementService
@@ -315,8 +317,8 @@
 
         try
         {
-            await LoadEligibleMembersAsync();
             await LoadTermYearsAsync();
+            await LoadEligibleMembersAsync();
             await LoadAssignmentsAsync();
         }
         catch (Exception ex)
@@ -332,9 +334,35 @@
 
     private async Task LoadEligibleMembersAsync()
     {
+        var termYear = _selectedTermYear > 0 ? _selectedTermYear : _currentYear;
+        var prevYear = termYear - 1;
+
         var members = await Task.Run(() => MemberRepository.GetAllMembers());
+        var duesPrev = await Task.Run(() => DuesRepository.GetDuesForYear(prevYear));
+        var waiversPrev = await Task.Run(() => DuesWaiverRepository.GetWaiversForYear(prevYear));
+        var assignmentsPrev = await Task.Run(() => BoardRepository.GetAssignmentsByYear(prevYear));
+        var assignmentsCurrent = await Task.Run(() => BoardRepository.GetAssignmentsByYear(termYear));
+
+        var prevSatisfiedIds = duesPrev
+            .Where(d => KeyCardService.IsDuesSatisfied(d.PaymentType, d.PaidDate))
+            .Select(d => d.MemberID)
+            .ToHashSet();
+        var prevWaiverIds = waiversPrev.Select(w => w.MemberId).ToHashSet();
+        var prevBoardIds = assignmentsPrev.Select(a => a.MemberID).ToHashSet();
+        var currentAssignedIds = assignmentsCurrent.Select(a => a.MemberID).ToHashSet();
+
+        bool IsDuesUpToDate(Member m)
+        {
+            var status = MemberStatusHelper.NormalizeStatus(m.Status);
+            if (status is "LIFE" or "HONORARY LIFE") return true;
+            if (currentAssignedIds.Contains(m.MemberID)) return true;
+            return prevSatisfiedIds.Contains(m.MemberID) ||
+                   prevWaiverIds.Contains(m.MemberID) ||
+                   prevBoardIds.Contains(m.MemberID);
+        }
+
         var eligible = members
-            .Where(IsEligibleForBoard)
+            .Where(m => IsEligibleForBoard(m) && IsDuesUpToDate(m))
             .OrderBy(m => m.LastName)
             .ThenBy(m => m.FirstName)
             .Select(m => new MemberOption(
@@ -739,6 +767,7 @@
 
         _selectedTermYear = year;
         _savingTerm = true;
+        await LoadEligibleMembersAsync();
         await LoadAssignmentsAsync();
         _savingTerm = false;
     }
@@ -757,6 +786,7 @@
 
         _selectedTermYear = _currentYear;
         _savingTerm = true;
+        await LoadEligibleMembersAsync();
         await LoadAssignmentsAsync();
         _savingTerm = false;
     }
