@@ -1750,9 +1750,13 @@ namespace GFC.BlazorServer.Services
                         summary.PrevMonthDaysCompared = 365;
                     }
 
-                    summary.PrevMonthBarSales = await db.BarSaleEntries.AsNoTracking()
+                    var prevYearBarEntries = await db.BarSaleEntries.AsNoTracking()
                         .Where(b => (b.Status == "Submitted" || b.TotalSales > 0) && (b.AdjustedSaleDate ?? b.SaleDate) >= prevStart && (b.AdjustedSaleDate ?? b.SaleDate) <= prevEnd)
-                        .SumAsync(b => (decimal?)b.TotalSales) ?? 0m;
+                        .Select(b => new { b.TotalSales, b.IsRentalHall })
+                        .ToListAsync();
+                    summary.PrevMonthBarSales = prevYearBarEntries.Sum(b => b.TotalSales);
+                    summary.PrevMonthDownstairsBarSales = prevYearBarEntries.Where(b => !b.IsRentalHall).Sum(b => b.TotalSales);
+                    summary.PrevMonthUpstairsBarSales = prevYearBarEntries.Where(b => b.IsRentalHall).Sum(b => b.TotalSales);
 
                     var prevWeeklyStats = await db.LotteryWeeklyStats.AsNoTracking()
                         .Where(w => w.WeekEndingDate >= prevStart && w.WeekEndingDate <= prevEnd)
@@ -1787,6 +1791,12 @@ namespace GFC.BlazorServer.Services
                         summary.CurrentMtdBarSales = summary.LedgerEntries
                             .Where(e => e.Stream == "Bar Sales" && e.Date <= currentMtdEnd)
                             .Sum(e => e.Amount);
+                        summary.CurrentMtdDownstairsBarSales = summary.LedgerEntries
+                            .Where(e => e.Stream == "Bar Sales" && !e.IsUpstairsBar && e.Date <= currentMtdEnd)
+                            .Sum(e => e.Amount);
+                        summary.CurrentMtdUpstairsBarSales = summary.LedgerEntries
+                            .Where(e => e.Stream == "Bar Sales" && e.IsUpstairsBar && e.Date <= currentMtdEnd)
+                            .Sum(e => e.Amount);
 
                         summary.CurrentMtdLotteryCommissions = summary.LedgerEntries
                             .Where(e => e.Stream == "Lottery" && e.Date <= currentMtdEnd)
@@ -1799,6 +1809,8 @@ namespace GFC.BlazorServer.Services
                     else
                     {
                         summary.CurrentMtdBarSales = summary.TotalBarSales;
+                        summary.CurrentMtdDownstairsBarSales = summary.TotalDownstairsBarSales;
+                        summary.CurrentMtdUpstairsBarSales = summary.TotalUpstairsBarSales;
                         summary.CurrentMtdLotteryCommissions = summary.TotalLotteryCommissions;
                         summary.CurrentMtdMembershipDues = summary.TotalMembershipDues;
                     }
@@ -1808,9 +1820,13 @@ namespace GFC.BlazorServer.Services
                     int targetPrevDay = Math.Min(maxDay, daysInPrev);
                     DateTime prevEnd = new DateTime(prevStart.Year, prevStart.Month, targetPrevDay).Date.AddDays(1).AddTicks(-1);
 
-                    summary.PrevMonthBarSales = await db.BarSaleEntries.AsNoTracking()
+                    var prevMonthBarEntries = await db.BarSaleEntries.AsNoTracking()
                         .Where(b => (b.Status == "Submitted" || b.TotalSales > 0) && (b.AdjustedSaleDate ?? b.SaleDate) >= prevStart && (b.AdjustedSaleDate ?? b.SaleDate) <= prevEnd)
-                        .SumAsync(b => (decimal?)b.TotalSales) ?? 0m;
+                        .Select(b => new { b.TotalSales, b.IsRentalHall })
+                        .ToListAsync();
+                    summary.PrevMonthBarSales = prevMonthBarEntries.Sum(b => b.TotalSales);
+                    summary.PrevMonthDownstairsBarSales = prevMonthBarEntries.Where(b => !b.IsRentalHall).Sum(b => b.TotalSales);
+                    summary.PrevMonthUpstairsBarSales = prevMonthBarEntries.Where(b => b.IsRentalHall).Sum(b => b.TotalSales);
 
                     var prevWeeklyStats = await db.LotteryWeeklyStats.AsNoTracking()
                         .Where(w => w.WeekEndingDate >= prevStart && w.WeekEndingDate <= prevEnd)
@@ -1963,9 +1979,13 @@ namespace GFC.BlazorServer.Services
                 }
 
                 // Current Year Totals
-                summary.CurrentYearBarSales = await db.BarSaleEntries.AsNoTracking()
+                var curYearBarEntries = await db.BarSaleEntries.AsNoTracking()
                     .Where(b => (b.Status == "Submitted" || b.TotalSales > 0) && (b.AdjustedSaleDate ?? b.SaleDate) >= curStart && (b.AdjustedSaleDate ?? b.SaleDate) <= curEnd)
-                    .SumAsync(b => (decimal?)b.TotalSales) ?? 0m;
+                    .Select(b => new { b.TotalSales, b.IsRentalHall })
+                    .ToListAsync();
+                summary.CurrentYearBarSales = curYearBarEntries.Sum(b => b.TotalSales);
+                summary.CurrentYearDownstairsBarSales = curYearBarEntries.Where(b => !b.IsRentalHall).Sum(b => b.TotalSales);
+                summary.CurrentYearUpstairsBarSales = curYearBarEntries.Where(b => b.IsRentalHall).Sum(b => b.TotalSales);
 
                 var curWeeklyStats = await db.LotteryWeeklyStats.AsNoTracking()
                     .Where(w => w.WeekEndingDate >= curStart && w.WeekEndingDate <= curEnd)
@@ -1982,9 +2002,13 @@ namespace GFC.BlazorServer.Services
                     .SumAsync(dp => dp.Amount) ?? 0m;
 
                 // Prior Year Totals (matching like-for-like timeframe)
-                summary.PriorYearBarSales = await db.BarSaleEntries.AsNoTracking()
+                var priorYearBarEntries = await db.BarSaleEntries.AsNoTracking()
                     .Where(b => (b.Status == "Submitted" || b.TotalSales > 0) && (b.AdjustedSaleDate ?? b.SaleDate) >= priorStart && (b.AdjustedSaleDate ?? b.SaleDate) <= priorEnd)
-                    .SumAsync(b => (decimal?)b.TotalSales) ?? 0m;
+                    .Select(b => new { b.TotalSales, b.IsRentalHall })
+                    .ToListAsync();
+                summary.PriorYearBarSales = priorYearBarEntries.Sum(b => b.TotalSales);
+                summary.PriorYearDownstairsBarSales = priorYearBarEntries.Where(b => !b.IsRentalHall).Sum(b => b.TotalSales);
+                summary.PriorYearUpstairsBarSales = priorYearBarEntries.Where(b => b.IsRentalHall).Sum(b => b.TotalSales);
 
                 var priorWeeklyStats = await db.LotteryWeeklyStats.AsNoTracking()
                     .Where(w => w.WeekEndingDate >= priorStart && w.WeekEndingDate <= priorEnd)

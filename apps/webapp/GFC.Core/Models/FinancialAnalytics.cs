@@ -78,6 +78,8 @@ namespace GFC.Core.Models
         public DateTime StartDate { get; set; }
         public DateTime EndDate { get; set; }
         public decimal TotalBarSales { get; set; }
+        public decimal TotalUpstairsBarSales => LedgerEntries.Where(e => e.Stream == "Bar Sales" && e.IsUpstairsBar).Sum(e => e.Amount);
+        public decimal TotalDownstairsBarSales => TotalBarSales - TotalUpstairsBarSales;
         public decimal TotalLotteryCommissions { get; set; }
         public decimal TotalMembershipDues { get; set; }
         public decimal CombinedTotalIncome => TotalBarSales + TotalLotteryCommissions + TotalMembershipDues;
@@ -95,11 +97,15 @@ namespace GFC.Core.Models
         public bool IsYtdComparison => CurrentYear == DateTime.Now.Year;
         public string YtdComparisonCutoffDate { get; set; } = "";
         public decimal CurrentYearBarSales { get; set; }
+        public decimal CurrentYearDownstairsBarSales { get; set; }
+        public decimal CurrentYearUpstairsBarSales { get; set; }
         public decimal CurrentYearLotteryCommissions { get; set; }
         public decimal CurrentYearMembershipDues { get; set; }
         public decimal CurrentYearTotalIncome => CurrentYearBarSales + CurrentYearLotteryCommissions + CurrentYearMembershipDues;
 
         public decimal PriorYearBarSales { get; set; }
+        public decimal PriorYearDownstairsBarSales { get; set; }
+        public decimal PriorYearUpstairsBarSales { get; set; }
         public decimal PriorYearLotteryCommissions { get; set; }
         public decimal PriorYearMembershipDues { get; set; }
         public decimal PriorYearTotalIncome => PriorYearBarSales + PriorYearLotteryCommissions + PriorYearMembershipDues;
@@ -110,6 +116,12 @@ namespace GFC.Core.Models
         public decimal AnnualBarSalesDiff => CurrentYearBarSales - PriorYearBarSales;
         public decimal AnnualBarSalesGrowth => PriorYearBarSales > 0 ? ((CurrentYearBarSales - PriorYearBarSales) / PriorYearBarSales) * 100m : 0m;
 
+        public decimal AnnualDownstairsBarSalesDiff => CurrentYearDownstairsBarSales - PriorYearDownstairsBarSales;
+        public decimal AnnualDownstairsBarSalesGrowth => PriorYearDownstairsBarSales > 0 ? ((CurrentYearDownstairsBarSales - PriorYearDownstairsBarSales) / PriorYearDownstairsBarSales) * 100m : 0m;
+
+        public decimal AnnualUpstairsBarSalesDiff => CurrentYearUpstairsBarSales - PriorYearUpstairsBarSales;
+        public decimal AnnualUpstairsBarSalesGrowth => PriorYearUpstairsBarSales > 0 ? ((CurrentYearUpstairsBarSales - PriorYearUpstairsBarSales) / PriorYearUpstairsBarSales) * 100m : 0m;
+
         public decimal AnnualLotteryDiff => CurrentYearLotteryCommissions - PriorYearLotteryCommissions;
         public decimal AnnualLotteryGrowth => PriorYearLotteryCommissions > 0 ? ((CurrentYearLotteryCommissions - PriorYearLotteryCommissions) / PriorYearLotteryCommissions) * 100m : 0m;
 
@@ -119,21 +131,29 @@ namespace GFC.Core.Models
         // Month-over-Month (MoM MTD Like-for-Like) comparison
         public int PrevMonthDaysCompared { get; set; }
         public decimal CurrentMtdBarSales { get; set; }
+        public decimal CurrentMtdDownstairsBarSales { get; set; }
+        public decimal CurrentMtdUpstairsBarSales { get; set; }
         public decimal CurrentMtdLotteryCommissions { get; set; }
         public decimal CurrentMtdMembershipDues { get; set; }
         public decimal CurrentMtdTotalIncome => CurrentMtdBarSales + CurrentMtdLotteryCommissions + CurrentMtdMembershipDues;
 
         public decimal PrevMonthBarSales { get; set; }
+        public decimal PrevMonthDownstairsBarSales { get; set; }
+        public decimal PrevMonthUpstairsBarSales { get; set; }
         public decimal PrevMonthLotteryCommissions { get; set; }
         public decimal PrevMonthMembershipDues { get; set; }
         public decimal PrevMonthTotalIncome => PrevMonthBarSales + PrevMonthLotteryCommissions + PrevMonthMembershipDues;
 
         public decimal BarSalesMomGrowth => PrevMonthBarSales > 0 ? (((CurrentMtdBarSales > 0 ? CurrentMtdBarSales : TotalBarSales) - PrevMonthBarSales) / PrevMonthBarSales) * 100m : 0m;
+        public decimal DownstairsBarSalesMomGrowth => PrevMonthDownstairsBarSales > 0 ? (((CurrentMtdDownstairsBarSales > 0 ? CurrentMtdDownstairsBarSales : TotalDownstairsBarSales) - PrevMonthDownstairsBarSales) / PrevMonthDownstairsBarSales) * 100m : 0m;
+        public decimal UpstairsBarSalesMomGrowth => PrevMonthUpstairsBarSales > 0 ? (((CurrentMtdUpstairsBarSales > 0 ? CurrentMtdUpstairsBarSales : TotalUpstairsBarSales) - PrevMonthUpstairsBarSales) / PrevMonthUpstairsBarSales) * 100m : 0m;
         public decimal LotteryMomGrowth => PrevMonthLotteryCommissions > 0 ? (((CurrentMtdLotteryCommissions > 0 ? CurrentMtdLotteryCommissions : TotalLotteryCommissions) - PrevMonthLotteryCommissions) / PrevMonthLotteryCommissions) * 100m : 0m;
         public decimal DuesMomGrowth => PrevMonthMembershipDues > 0 ? (((CurrentMtdMembershipDues > 0 ? CurrentMtdMembershipDues : TotalMembershipDues) - PrevMonthMembershipDues) / PrevMonthMembershipDues) * 100m : 0m;
         public decimal CombinedMomGrowth => PrevMonthTotalIncome > 0 ? (((CurrentMtdTotalIncome > 0 ? CurrentMtdTotalIncome : CombinedTotalIncome) - PrevMonthTotalIncome) / PrevMonthTotalIncome) * 100m : 0m;
 
         public decimal BarSalesMomDiff => (CurrentMtdBarSales > 0 ? CurrentMtdBarSales : TotalBarSales) - PrevMonthBarSales;
+        public decimal DownstairsBarSalesMomDiff => (CurrentMtdDownstairsBarSales > 0 ? CurrentMtdDownstairsBarSales : TotalDownstairsBarSales) - PrevMonthDownstairsBarSales;
+        public decimal UpstairsBarSalesMomDiff => (CurrentMtdUpstairsBarSales > 0 ? CurrentMtdUpstairsBarSales : TotalUpstairsBarSales) - PrevMonthUpstairsBarSales;
         public decimal LotteryMomDiff => (CurrentMtdLotteryCommissions > 0 ? CurrentMtdLotteryCommissions : TotalLotteryCommissions) - PrevMonthLotteryCommissions;
         public decimal DuesMomDiff => (CurrentMtdMembershipDues > 0 ? CurrentMtdMembershipDues : TotalMembershipDues) - PrevMonthMembershipDues;
         public decimal CombinedMomDiff => (CurrentMtdTotalIncome > 0 ? CurrentMtdTotalIncome : CombinedTotalIncome) - PrevMonthTotalIncome;
