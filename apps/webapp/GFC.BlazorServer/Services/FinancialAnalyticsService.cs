@@ -1567,9 +1567,10 @@ namespace GFC.BlazorServer.Services
                     {
                         tShift = "Night";
                     }
-                    return new { TargetDate = tDate, TargetShift = tShift, z.TotalGrossSales, z.BartenderName, z.Timestamp };
+                    bool isUpstairs = (z.TerminalName ?? "").Contains("Upstairs", StringComparison.OrdinalIgnoreCase);
+                    return new { TargetDate = tDate, TargetShift = tShift, IsUpstairs = isUpstairs, z.TotalGrossSales, z.BartenderName, z.Timestamp };
                 })
-                .GroupBy(x => (x.TargetDate, x.TargetShift))
+                .GroupBy(x => (x.TargetDate, x.TargetShift, x.IsUpstairs))
                 .ToDictionary(
                     g => g.Key,
                     g => new {
@@ -1583,7 +1584,7 @@ namespace GFC.BlazorServer.Services
                 .GroupBy(b => ((b.AdjustedSaleDate ?? b.SaleDate).Date, b.Shift, b.IsRentalHall))
                 .Select(g => {
                     var best = g.OrderByDescending(b => b.TotalSales).ThenByDescending(b => b.CreatedAt).First();
-                    if (best.TotalSales == 0 && !best.IsRentalHall && zSummaryByDateShift.TryGetValue(((best.AdjustedSaleDate ?? best.SaleDate).Date, best.Shift), out var zData) && zData.TotalSales > 0)
+                    if (best.TotalSales == 0 && zSummaryByDateShift.TryGetValue(((best.AdjustedSaleDate ?? best.SaleDate).Date, best.Shift, best.IsRentalHall), out var zData) && zData.TotalSales > 0)
                     {
                         best.TotalSales = zData.TotalSales;
                         if (string.IsNullOrWhiteSpace(best.EmployeeUsername))
@@ -1600,7 +1601,7 @@ namespace GFC.BlazorServer.Services
             {
                 if (kvp.Value.TotalSales > 0)
                 {
-                    bool exists = barEntries.Any(b => (b.AdjustedSaleDate ?? b.SaleDate).Date == kvp.Key.TargetDate && b.Shift == kvp.Key.TargetShift && !b.IsRentalHall);
+                    bool exists = barEntries.Any(b => (b.AdjustedSaleDate ?? b.SaleDate).Date == kvp.Key.TargetDate && b.Shift == kvp.Key.TargetShift && b.IsRentalHall == kvp.Key.IsUpstairs);
                     if (!exists)
                     {
                         barEntries.Add(new BarSaleEntry
@@ -1608,7 +1609,7 @@ namespace GFC.BlazorServer.Services
                             SaleDate = kvp.Key.TargetDate,
                             AdjustedSaleDate = kvp.Key.TargetDate,
                             Shift = kvp.Key.TargetShift,
-                            IsRentalHall = false,
+                            IsRentalHall = kvp.Key.IsUpstairs,
                             TotalSales = kvp.Value.TotalSales,
                             EmployeeUsername = kvp.Value.BartenderName,
                             CreatedBy = kvp.Value.BartenderName,
@@ -1646,9 +1647,12 @@ namespace GFC.BlazorServer.Services
                     Stream = "Bar Sales",
                     Shift = shiftName,
                     IsFullDayShift = isFullDay,
-                    Description = isFullDay 
-                        ? $"Bar Sales - Full Day Shift ({b.EmployeeUsername ?? "Staff"})" 
-                        : $"Bar Sales - Shift {shiftName} ({b.EmployeeUsername ?? "Staff"})",
+                    IsUpstairsBar = b.IsRentalHall,
+                    Description = b.IsRentalHall
+                        ? $"Upstairs Bar - Shift {shiftName} ({b.EmployeeUsername ?? "Staff"})"
+                        : (isFullDay 
+                            ? $"Bar Sales - Full Day Shift ({b.EmployeeUsername ?? "Staff"})" 
+                            : $"Bar Sales - Shift {shiftName} ({b.EmployeeUsername ?? "Staff"})"),
                     Amount = b.TotalSales,
                     SourceUrl = "/admin/pos-audit"
                 });

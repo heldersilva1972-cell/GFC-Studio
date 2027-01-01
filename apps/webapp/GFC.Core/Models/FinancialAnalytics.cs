@@ -172,6 +172,7 @@ namespace GFC.Core.Models
         public string Stream { get; set; } = "";
         public string Shift { get; set; } = "";
         public bool IsFullDayShift { get; set; }
+        public bool IsUpstairsBar { get; set; }
         public string Description { get; set; } = "";
         public decimal Amount { get; set; }
         public string SourceUrl { get; set; } = "";

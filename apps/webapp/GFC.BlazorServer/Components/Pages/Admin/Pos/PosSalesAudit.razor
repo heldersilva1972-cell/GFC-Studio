@@ -69,8 +69,16 @@
                 <!-- LEFT: Transaction List -->
                 <div class="audit-list-panel">
                     <div class="panel-header">
-                        <span>@(ActiveTab == "ZREPORTS" ? "Z-REPORTS" : "RECENT TRANSACTIONS")</span>
-                        <span class="badge bg-primary text-white rounded-pill">@(ActiveTab == "ZREPORTS" ? ZReports.Count : Sales.Count)</span>
+                        <span class="d-flex align-items-center gap-2">
+                            <span>@(ActiveTab == "ZREPORTS" ? "Z-REPORTS" : "RECENT TRANSACTIONS")</span>
+                            @if (ActiveTab != "ZREPORTS" && !string.IsNullOrEmpty(_selectedRevenueStation))
+                            {
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill" style="font-size: 0.6rem; cursor: pointer;" @onclick='() => SelectRevenueStation("")' title="Click to show all POS transactions">
+                                    @_selectedRevenueStation <i class="bi bi-x ms-1"></i>
+                                </span>
+                            }
+                        </span>
+                        <span class="badge bg-primary text-white rounded-pill">@(ActiveTab == "ZREPORTS" ? ZReports.Count : DisplayedSales.Count)</span>
                     </div>
                     <div class="scroll-container custom-scrollbar">
                         @if (ActiveTab == "ZREPORTS")
@@ -123,7 +131,7 @@
                         }
                         else
                         {
-                            @foreach (var sale in Sales.Take(_salesRenderLimit))
+                            @foreach (var sale in DisplayedSales.Take(_salesRenderLimit))
                             {
                                 var evName = GetEventNameForSale(sale);
                                 var isTab = sale.PaymentType == "TAB" || sale.ActiveEventId.HasValue;
@@ -244,10 +252,10 @@
                                     <div class="sale-amount">@sale.TotalAmount.ToString("C")</div>
                                 </div>
                             }
-                            @if (Sales.Count > _salesRenderLimit)
+                            @if (DisplayedSales.Count > _salesRenderLimit)
                             {
                                 <div class="p-3 text-center border-top">
-                                    <div class="text-muted fw-bold mb-2" style="font-size: 0.7rem;">Showing @_salesRenderLimit of @Sales.Count transactions</div>
+                                    <div class="text-muted fw-bold mb-2" style="font-size: 0.7rem;">Showing @_salesRenderLimit of @DisplayedSales.Count transactions</div>
                                     <button class="btn btn-sm btn-outline-primary rounded-pill fw-bold px-3" style="font-size: 0.7rem;" @onclick="() => _salesRenderLimit += SalesRenderPageSize">SHOW MORE</button>
                                 </div>
                             }
@@ -9052,14 +9060,16 @@
                     <!-- Stats Cards -->
                     <div class="sidebar-section mb-2">
                         <label class="sidebar-label">REVENUE TOTALS</label>
-                        <div class="stat-card mb-2 highlight p-2 px-3">
+                        <div class="stat-card mb-2 highlight p-2 px-3 clickable-stat @(string.IsNullOrEmpty(_selectedRevenueStation) ? "active-stat" : "")"
+                             @onclick='() => SelectRevenueStation("")'
+                             title="Click to show all POS transactions">
                             <div class="d-flex justify-content-between align-items-center">
                                 <div>
                                     <div class="label m-0">TOTAL REVENUE</div>
                                     <div class="value" style="font-size: 1.5rem;">@TodayTotal.ToString("C")</div>
                                 </div>
                                 <div class="text-end">
-                                    <div class="footer text-primary fw-bold m-0">Combined Feed</div>
+                                    <div class="footer text-primary fw-bold m-0">@(string.IsNullOrEmpty(_selectedRevenueStation) ? "Combined Feed (Showing All)" : "Combined Feed")</div>
                                 </div>
                             </div>
                             @if (EventSettlementTotal > 0)
@@ -9079,15 +9089,21 @@
                         
                         <div class="row g-2 mb-1">
                             @{
-                                var allStationKeys = StationTotals.Keys.Union(StationEventTotals.Keys).Distinct().ToList();
+                                var allStationKeys = StationTotals.Keys
+                                    .Union(StationEventTotals.Keys, StringComparer.OrdinalIgnoreCase)
+                                    .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
+                                    .ToList();
                             }
                             @foreach (var stationKey in allStationKeys)
                             {
                                 var stationWalkUp = StationTotals.TryGetValue(stationKey, out var val) ? val : 0m;
                                 var stationEvent = StationEventTotals.TryGetValue(stationKey, out var evVal) ? evVal : 0m;
                                 var stationTotalWithEvents = stationWalkUp + stationEvent;
+                                var isStationSelected = string.Equals(_selectedRevenueStation, stationKey, StringComparison.OrdinalIgnoreCase);
                                 <div class="col-6">
-                                    <div class="stat-card station-stat h-100 p-2 ps-3">
+                                    <div class="stat-card station-stat h-100 p-2 ps-3 clickable-stat @(isStationSelected ? "active-stat" : "")"
+                                         @onclick="() => SelectRevenueStation(stationKey)"
+                                         title="Click to show only @stationKey transactions">
                                         <div class="label text-truncate" style="font-size: 0.55rem;" title="@stationKey">@stationKey</div>
                                         <div class="value" style="font-size: 0.95rem !important;">@stationWalkUp.ToString("C")</div>
                                         @if (stationEvent > 0)
@@ -9424,7 +9440,7 @@
                             </div>
                             <div class="col-5">
                                 <label class="small fw-black text-muted opacity-75 mb-1 d-block" style="font-size: 0.55rem; letter-spacing: 0.5px;">POS STATION</label>
-                                <select class="form-select border-0 bg-light fw-bold rounded-4 py-2" style="font-size: 0.85rem;" @bind="FilterTerminal" @bind:after="LoadSales">
+                                <select class="form-select border-0 bg-light fw-bold rounded-4 py-2" style="font-size: 0.85rem;" @bind="FilterTerminal" @bind:after="OnTerminalFilterChanged">
                                     <option value="">ALL POS</option>
                                     @foreach (var terminal in TerminalList) {
                                         <option value="@terminal">@terminal</option>
@@ -9519,7 +9535,7 @@
                                 </select>
                             </div>
                             <div class="col-5">
-                                <select class="form-select border-0 bg-light fw-bold rounded-4 py-2" style="font-size: 0.85rem;" @bind="FilterTerminal" @bind:after="LoadSales">
+                                <select class="form-select border-0 bg-light fw-bold rounded-4 py-2" style="font-size: 0.85rem;" @bind="FilterTerminal" @bind:after="OnTerminalFilterChanged">
                                     <option value="">ALL POS</option>
                                     @foreach (var terminal in TerminalList) {
                                         <option value="@terminal">@terminal</option>
@@ -9638,6 +9654,11 @@
     
     .station-stat { border-left: 4px solid #3b82f6; padding: 0.75rem 1rem; }
     .station-stat .value { font-size: 1.1rem; }
+
+    .stat-card.clickable-stat { cursor: pointer; user-select: none; }
+    .stat-card.clickable-stat:hover { border-color: #93c5fd; box-shadow: 0 4px 12px rgba(59, 130, 246, 0.12); transform: translateY(-1px); }
+    .stat-card.active-stat { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2); }
+    .station-stat.active-stat { background: #eff6ff; border-left-color: #1d4ed8; }
 
     .token-tracker .token-row { padding-bottom: 0.5rem; margin-bottom: 0.5rem; }
     .token-tracker .token-row:last-child { border-bottom: none; padding-bottom: 0; margin-bottom: 0; }
@@ -13303,6 +13324,18 @@
     private List<PosZReport> ZReports = new();
     private Dictionary<Guid, (DateTime? FirstSale, string FirstBartender, DateTime? LastSale, string LastBartender)> ZReportWindows = new();
     private string FilterTerminal = "";
+    private string _selectedRevenueStation = "";
+    private List<PosSale> DisplayedSales => string.IsNullOrEmpty(_selectedRevenueStation)
+        ? Sales
+        : Sales.Where(s => string.Equals((s.TerminalName ?? "UNKNOWN STATION").Trim(), _selectedRevenueStation, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    private void SelectRevenueStation(string stationName)
+    {
+        _selectedRevenueStation = (stationName ?? "").Trim();
+        _salesRenderLimit = SalesRenderPageSize;
+        SelectedSale = DisplayedSales.FirstOrDefault();
+        StateHasChanged();
+    }
     private string FilterShiftValue = "";
     private Guid? FilterShiftId => Guid.TryParse(FilterShiftValue, out var g) ? g : null;
     private List<string> TerminalList = new();
@@ -15709,6 +15742,18 @@
         }
     }
 
+    private async Task OnTerminalFilterChanged()
+    {
+        if (FilterShiftId.HasValue && SelectedZReport != null &&
+            !string.IsNullOrEmpty(FilterTerminal) &&
+            !string.Equals(SelectedZReport.TerminalName, FilterTerminal, StringComparison.OrdinalIgnoreCase))
+        {
+            FilterShiftValue = "";
+            SelectedZReport = null;
+        }
+        await LoadSales();
+    }
+
     private async Task OnShiftFilterChanged()
     {
         TokenFilterMode = "FILTERED_DATES";
@@ -16518,7 +16563,11 @@
                 Sales = allWindowSales;
                 _salesRenderLimit = SalesRenderPageSize;
                 _allSalesForStats = allWindowSales.Where(s => !s.IsVoided).ToList();
-                TodayTotal = _allSalesForStats.Where(s => s.PaymentType != "PAYOUT" && !s.PaymentType.Contains("PAYOUT")).Sum(s => s.TotalAmount);
+                var nonPayoutSales = _allSalesForStats
+                    .Where(s => !string.Equals(s.PaymentType, "PAYOUT", StringComparison.OrdinalIgnoreCase) &&
+                                !(s.PaymentType?.Contains("PAYOUT", StringComparison.OrdinalIgnoreCase) ?? false))
+                    .ToList();
+                TodayTotal = nonPayoutSales.Sum(s => s.TotalAmount);
 
                 // Calculate Event Settlement portion for this shift/window
                 try {
@@ -16549,11 +16598,12 @@
                     }
                     var eventSalesList = await eventSalesQuery.ToListAsync();
                     EventSettlementTotal = eventSalesList.Sum(s => s.TotalAmount);
-                    StationEventTotals = eventSalesList.GroupBy(s => s.TerminalName ?? "UNKNOWN STATION")
-                                                       .ToDictionary(g => g.Key, g => g.Sum(s => s.TotalAmount));
+                    StationEventTotals = eventSalesList
+                        .GroupBy(s => (s.TerminalName ?? "UNKNOWN STATION").Trim(), StringComparer.OrdinalIgnoreCase)
+                        .ToDictionary(g => g.Key, g => g.Sum(s => s.TotalAmount), StringComparer.OrdinalIgnoreCase);
                 } catch { 
                     EventSettlementTotal = 0m; 
-                    StationEventTotals = new();
+                    StationEventTotals = new(StringComparer.OrdinalIgnoreCase);
                 }
             } catch (global::System.Exception ex) {
               throw new global::System.Exception("Error in loading Sales query: " + ex.Message, ex);
@@ -16576,7 +16626,7 @@
                         ?.Timestamp;
                     
                     var shiftSales = _allSalesForStats
-                        .Where(s => s.TerminalName == z.TerminalName && 
+                        .Where(s => string.Equals(s.TerminalName, z.TerminalName, StringComparison.OrdinalIgnoreCase) && 
                                     s.Timestamp <= z.Timestamp && 
                                     (!prevZTime.HasValue || s.Timestamp > prevZTime.Value))
                         .OrderBy(s => s.Timestamp)
@@ -16597,13 +16647,23 @@
                 throw new global::System.Exception("Error in loading ZReports query: " + ex.Message, ex);
             }
 
-            // Calculate Totals
-            StationTotals = _allSalesForStats.GroupBy(s => s.TerminalName ?? "UNKNOWN STATION")
-                                .ToDictionary(g => g.Key, g => g.Sum(s => s.TotalAmount));
+            // Calculate Totals (case-insensitive grouping so terminal casing differences merge cleanly)
+            StationTotals = _allSalesForStats
+                .Where(s => !string.Equals(s.PaymentType, "PAYOUT", StringComparison.OrdinalIgnoreCase) &&
+                            !(s.PaymentType?.Contains("PAYOUT", StringComparison.OrdinalIgnoreCase) ?? false))
+                .GroupBy(s => (s.TerminalName ?? "UNKNOWN STATION").Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.Sum(s => s.TotalAmount), StringComparer.OrdinalIgnoreCase);
+            TodayTotal = StationTotals.Values.Sum();
 
             // Get unique terminal names
             try {
-                TerminalList = await db.PosSales.AsNoTracking().Select(s => s.TerminalName).Distinct().ToListAsync();
+                var rawTerminals = await db.PosSales.AsNoTracking().Select(s => s.TerminalName).Distinct().ToListAsync();
+                TerminalList = rawTerminals
+                    .Where(t => !string.IsNullOrWhiteSpace(t))
+                    .Select(t => t!.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(t => t, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
             } catch (global::System.Exception ex) {
                 throw new global::System.Exception("Error in loading TerminalList query 1: " + ex.Message, ex);
             }
@@ -16791,14 +16851,25 @@
 
             // Get unique terminal names for the dropdown
             try {
-                TerminalList = await db.PosSales.Select(s => s.TerminalName).Distinct().ToListAsync();
+                var rawTerminals2 = await db.PosSales.Select(s => s.TerminalName).Distinct().ToListAsync();
+                TerminalList = rawTerminals2
+                    .Where(t => !string.IsNullOrWhiteSpace(t))
+                    .Select(t => t!.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(t => t, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
                 TerminalsWithStatus = await db.PosTerminals.AsNoTracking().Where(t => !t.IsDeleted).OrderBy(t => t.TerminalName).ToListAsync();
             } catch (global::System.Exception ex) {
                 throw new global::System.Exception("Error in loading TerminalList query 2: " + ex.Message, ex);
             }
 
             // Select the first one by default from the new results, or clear if empty
-            SelectedSale = Sales.FirstOrDefault();
+            if (!string.IsNullOrEmpty(FilterTerminal) ||
+                (!string.IsNullOrEmpty(_selectedRevenueStation) && !StationTotals.ContainsKey(_selectedRevenueStation) && !StationEventTotals.ContainsKey(_selectedRevenueStation)))
+            {
+                _selectedRevenueStation = "";
+            }
+            SelectedSale = DisplayedSales.FirstOrDefault();
         } catch (global::System.Exception ex) {
             try { global::System.IO.File.WriteAllText(@"apps\webapp\PosAuditError.log", ex.ToString()); } catch {}
             throw;
