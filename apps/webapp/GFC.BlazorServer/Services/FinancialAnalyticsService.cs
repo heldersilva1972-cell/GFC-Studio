@@ -22,6 +22,7 @@ namespace GFC.BlazorServer.Services
         Task<List<EmployeeHoursDto>> GetEmployeeHoursAsync(DateTime startDate, DateTime endDate, string? username = null, string? location = "All");
         Task<FinancialSnapshotDto> GetFinancialSnapshotAsync(int year, int? month = null);
         Task<IncomeAuditSummaryDto> GetIncomeSummaryWithAuditAsync(DateTime startDate, DateTime endDate, int? comparisonYear = null);
+        Task<List<AnnualIncomeSummaryRowDto>> GetAnnualIncomeSummaryAsync();
         Task AcknowledgeNoteAsync(string noteType, int recordId, string username);
     }
 
@@ -58,7 +59,7 @@ namespace GFC.BlazorServer.Services
 
             var duesYears = await db.DuesPayments
                 .Where(e => e.Amount.HasValue && e.PaidDate.HasValue)
-                .Select(e => e.Year)
+                .Select(e => e.PaidDate!.Value.Year)
                 .Distinct()
                 .ToListAsync();
             
@@ -95,7 +96,7 @@ namespace GFC.BlazorServer.Services
             if (request.IncomeTypes.Contains("Downstairs Bar") || request.IncomeTypes.Contains("Bar Sales"))
             {
                 var points = await db.BarSaleEntries
-                    .Where(e => request.Years.Contains((e.AdjustedSaleDate ?? e.SaleDate).Year) && !e.IsRentalHall)
+                    .Where(e => (e.Status == "Submitted" || e.TotalSales > 0) && request.Years.Contains((e.AdjustedSaleDate ?? e.SaleDate).Year) && !e.IsRentalHall)
                     .Select(e => new FinancialDataPoint 
                     { 
                         Date = (e.AdjustedSaleDate ?? e.SaleDate), 
@@ -110,7 +111,7 @@ namespace GFC.BlazorServer.Services
             if (request.IncomeTypes.Contains("Upstairs Bar"))
             {
                 var points = await db.BarSaleEntries
-                    .Where(e => request.Years.Contains((e.AdjustedSaleDate ?? e.SaleDate).Year) && e.IsRentalHall)
+                    .Where(e => (e.Status == "Submitted" || e.TotalSales > 0) && request.Years.Contains((e.AdjustedSaleDate ?? e.SaleDate).Year) && e.IsRentalHall)
                     .Select(e => new FinancialDataPoint 
                     { 
                         Date = (e.AdjustedSaleDate ?? e.SaleDate), 
@@ -140,13 +141,13 @@ namespace GFC.BlazorServer.Services
             if (request.IncomeTypes.Contains("Membership Dues"))
             {
                 var points = await db.DuesPayments
-                    .Where(e => request.Years.Contains(e.Year) && e.Amount.HasValue && e.PaidDate.HasValue)
+                    .Where(e => e.Amount.HasValue && e.PaidDate.HasValue && request.Years.Contains(e.PaidDate.Value.Year))
                     .Select(e => new FinancialDataPoint 
                     { 
-                        Date = e.PaidDate.Value, 
-                        Amount = e.Amount.Value, 
+                        Date = e.PaidDate!.Value, 
+                        Amount = e.Amount!.Value, 
                         IncomeType = "Membership Dues", 
-                        Year = e.Year 
+                        Year = e.PaidDate.Value.Year 
                     })
                     .ToListAsync();
                 allPoints.AddRange(points);
@@ -154,33 +155,21 @@ namespace GFC.BlazorServer.Services
 
             if (request.IncomeTypes.Contains("Lottery"))
             {
-                var lottoShifts = await db.LotteryShifts
-                    .Where(e => request.Years.Contains(e.ShiftDate.Year) && e.Status == "Submitted")
+                var weeklyStats = await db.LotteryWeeklyStats.AsNoTracking()
+                    .Where(w => request.Years.Contains(w.WeekEndingDate.Year))
                     .ToListAsync();
-                
-                var rTable = new Dictionary<int, LotteryCommissionRate>(); // Cache rates by year
-                
-                var points = new List<FinancialDataPoint>();
-                foreach(var s in lottoShifts)
+
+                var points = weeklyStats.Select(w => new FinancialDataPoint
                 {
-                    if (!rTable.TryGetValue(s.ShiftDate.Year, out var r))
-                    {
-                        r = _rateRepository.GetApplicableRate(s.ShiftDate.Year);
-                        rTable[s.ShiftDate.Year] = r;
-                    }
-                    
-                    decimal income = (s.ShiftSalesActivity * r.SalesCommissionMultiplier) +
-                                     (s.ShiftPayoutsActivity * r.CashingBonusMultiplier) +
-                                     (s.ShiftCancelsActivity * r.TicketBonusMultiplier);
-                    
-                    points.Add(new FinancialDataPoint
-                    {
-                        Date = s.ShiftDate,
-                        Amount = income,
-                        IncomeType = "Lottery",
-                        Year = s.ShiftDate.Year
-                    });
-                }
+                    Date = w.WeekEndingDate,
+                    Amount = (Math.Abs(w.OnlineCommission) + Math.Abs(w.InstantCommission) +
+                              Math.Abs(w.OnlineCashBonus) + Math.Abs(w.InstantCashBonus) +
+                              Math.Abs(w.OnlineClaimsBonus) + Math.Abs(w.InstantClaimsBonus)) -
+                             (Math.Abs(w.OnlineServiceFee) + Math.Abs(w.OnlineBondingFee)),
+                    IncomeType = "Lottery",
+                    Year = w.WeekEndingDate.Year
+                }).ToList();
+
                 allPoints.AddRange(points);
             }
 
@@ -1599,6 +1588,7 @@ namespace GFC.BlazorServer.Services
             // Inject virtual BarSaleEntry for shifts recorded in PosZReports missing from BarSaleEntries
             foreach (var kvp in zSummaryByDateShift)
             {
+                if (kvp.Key.TargetDate < start.Date || kvp.Key.TargetDate > end.Date) continue;
                 if (kvp.Value.TotalSales > 0)
                 {
                     bool exists = barEntries.Any(b => (b.AdjustedSaleDate ?? b.SaleDate).Date == kvp.Key.TargetDate && b.Shift == kvp.Key.TargetShift && b.IsRentalHall == kvp.Key.IsUpstairs);
@@ -2055,6 +2045,63 @@ namespace GFC.BlazorServer.Services
                     await db.SaveChangesAsync();
                 }
             }
+        }
+
+        public async Task<List<AnnualIncomeSummaryRowDto>> GetAnnualIncomeSummaryAsync()
+        {
+            using var db = await _dbFactory.CreateDbContextAsync();
+
+            var barEntries = await db.BarSaleEntries.AsNoTracking()
+                .Where(b => b.Status == "Submitted" || b.TotalSales > 0)
+                .Select(b => new
+                {
+                    Year = (b.AdjustedSaleDate ?? b.SaleDate).Year,
+                    b.IsRentalHall,
+                    b.TotalSales
+                })
+                .ToListAsync();
+
+            var lottoEntries = await db.LotteryWeeklyStats.AsNoTracking()
+                .Select(w => new
+                {
+                    w.WeekEndingDate.Year,
+                    Earnings = (Math.Abs(w.OnlineCommission) + Math.Abs(w.InstantCommission) +
+                                Math.Abs(w.OnlineCashBonus) + Math.Abs(w.InstantCashBonus) +
+                                Math.Abs(w.OnlineClaimsBonus) + Math.Abs(w.InstantClaimsBonus)) -
+                               (Math.Abs(w.OnlineServiceFee) + Math.Abs(w.OnlineBondingFee))
+                })
+                .ToListAsync();
+
+            var duesEntries = await db.DuesPayments.AsNoTracking()
+                .Where(dp => dp.PaidDate.HasValue && dp.Amount.HasValue)
+                .Select(dp => new
+                {
+                    dp.PaidDate!.Value.Year,
+                    Amount = dp.Amount!.Value
+                })
+                .ToListAsync();
+
+            var allYears = barEntries.Select(b => b.Year)
+                .Union(lottoEntries.Select(l => l.Year))
+                .Union(duesEntries.Select(d => d.Year))
+                .Distinct()
+                .OrderByDescending(y => y)
+                .ToList();
+
+            var result = new List<AnnualIncomeSummaryRowDto>();
+            foreach (var y in allYears)
+            {
+                result.Add(new AnnualIncomeSummaryRowDto
+                {
+                    Year = y,
+                    DownstairsBarSales = barEntries.Where(b => b.Year == y && !b.IsRentalHall).Sum(b => b.TotalSales),
+                    UpstairsBarSales = barEntries.Where(b => b.Year == y && b.IsRentalHall).Sum(b => b.TotalSales),
+                    LotteryEarnings = lottoEntries.Where(l => l.Year == y).Sum(l => l.Earnings),
+                    MembershipDues = duesEntries.Where(d => d.Year == y).Sum(d => d.Amount)
+                });
+            }
+
+            return result;
         }
     }
 }

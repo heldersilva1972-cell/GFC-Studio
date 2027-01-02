@@ -217,8 +217,7 @@
                                 <td class="fw-bold">PERIOD AVERAGE</td>
                                 @foreach (var year in _request.Years.OrderByDescending(y => y))
                                 {
-                                    var yearTotal = _summary.RevenueByYear.ContainsKey(year) ? _summary.RevenueByYear[year] : 0;
-                                    var yearAvg = yearTotal / Math.Max(1, _chartLabelsCount);
+                                    var yearAvg = GetActivePeriodAverage(year);
                                     <td class="text-end fw-bold text-primary">@yearAvg.ToString("C0")</td>
                                 }
                                 <td class="text-end">
@@ -226,8 +225,8 @@
                                         var years = _request.Years.OrderByDescending(y => y).ToList();
                                         if (years.Count >= 2)
                                         {
-                                            var avg1 = (_summary.RevenueByYear.ContainsKey(years[0]) ? _summary.RevenueByYear[years[0]] : 0) / Math.Max(1, _chartLabelsCount);
-                                            var avg2 = (_summary.RevenueByYear.ContainsKey(years[1]) ? _summary.RevenueByYear[years[1]] : 0) / Math.Max(1, _chartLabelsCount);
+                                            var avg1 = GetActivePeriodAverage(years[0]);
+                                            var avg2 = GetActivePeriodAverage(years[1]);
                                             var avgVar = avg2 == 0 ? 0 : ((avg1 - avg2) / avg2) * 100;
                                             <span class="fw-bold @(avgVar >= 0 ? "trend-up" : "trend-down")">
                                                 @avgVar.ToString("N1")%
@@ -300,11 +299,12 @@
                 <div class="row g-2">
                     @foreach (var yearTotal in _summary.RevenueByYear.OrderByDescending(x => x.Key))
                     {
-                        var avg = (yearTotal.Value / Math.Max(1, _chartLabelsCount));
+                        var avg = GetActivePeriodAverage(yearTotal.Key);
+                        var activeCount = GetActivePeriodCount(yearTotal.Key);
                         var previousYear = _summary.RevenueByYear.Keys.Where(y => y < yearTotal.Key).OrderByDescending(y => y).FirstOrDefault();
-                        decimal growth = 0;
-                        if (previousYear != 0 && _summary.RevenueByYear[previousYear] > 0)
-                            growth = ((yearTotal.Value - _summary.RevenueByYear[previousYear]) / _summary.RevenueByYear[previousYear]) * 100;
+                        var (growth, isPartial, curOverlap, prevOverlap) = previousYear != 0
+                            ? GetLikeForLikeGrowth(yearTotal.Key, previousYear)
+                            : (0m, false, 0m, 0m);
 
                         <div class="col-md-4 col-lg">
                             <div class="p-2 rounded-3 bg-light border d-flex flex-column h-100">
@@ -312,7 +312,7 @@
                                     <div class="text-muted x-small fw-bold">@yearTotal.Key PERFORMANCE</div>
                                     @if (previousYear != 0)
                                     {
-                                        <div class="kpi-trend @(growth >= 0 ? "trend-up" : "trend-down")">
+                                        <div class="kpi-trend @(growth >= 0 ? "trend-up" : "trend-down")" title="@(isPartial ? $"Same-period comparison: {curOverlap:C0} vs {prevOverlap:C0} ({activeCount} active periods)" : $"Full-year comparison: {curOverlap:C0} vs {prevOverlap:C0}")">
                                             <i class="bi @(growth >= 0 ? "bi-caret-up-fill" : "bi-caret-down-fill")"></i>
                                             <span class="fw-bold fs-xs">@growth.ToString("N1")%</span>
                                         </div>
@@ -324,14 +324,29 @@
                                         <div class="text-muted x-small">Annual Total</div>
                                     </div>
                                     <div class="text-end">
+                                        @{
+                                            var periodLabel = _request.GroupBy == "month" ? "Mo" : (_request.GroupBy == "week" ? "Wk" : "Day");
+                                            var allPeriodAvg = yearTotal.Value / Math.Max(1, _chartLabelsCount);
+                                        }
                                         <div class="fw-bold text-primary" style="font-size: 0.85rem;">@avg.ToString("C0")</div>
-                                        <div class="text-muted x-small">Avg / @(_request.GroupBy == "month" ? "Month" : (_request.GroupBy == "week" ? "Week" : "Day"))</div>
+                                        <div class="text-muted x-small">Avg / @(_request.GroupBy == "month" ? "Month" : (_request.GroupBy == "week" ? "Week" : "Day"))@(activeCount > 0 && activeCount < _chartLabelsCount ? $" ({activeCount})" : "")</div>
+                                        @if (activeCount > 0 && activeCount < _chartLabelsCount)
+                                        {
+                                            <div class="text-muted x-small" style="font-size: 0.68rem;">@allPeriodAvg.ToString("C0") / @_chartLabelsCount @periodLabel</div>
+                                        }
                                     </div>
                                 </div>
                                 @if (previousYear != 0)
                                 {
                                     <div class="text-muted x-small mt-1 border-top pt-1">
-                                        vs @previousYear (@_summary.RevenueByYear[previousYear].ToString("C0"))
+                                        @if (isPartial)
+                                        {
+                                            <span>vs @previousYear same period (@prevOverlap.ToString("C0"))</span>
+                                        }
+                                        else
+                                        {
+                                            <span>vs @previousYear (@_summary.RevenueByYear[previousYear].ToString("C0"))</span>
+                                        }
                                     </div>
                                 }
                             </div>
@@ -449,8 +464,6 @@
         else
             _request.IncomeTypes.Add(type);
 
-        if (!_request.IncomeTypes.Any()) _request.IncomeTypes.Add(_incomeTypes.First().Name);
-
         await ReloadAndRefresh();
     }
 
@@ -555,6 +568,50 @@
             StateCache.AggregatedData = dataPoints;
             await RenderDataPoints(dataPoints);
         }
+    }
+
+    private int GetActivePeriodCount(int year)
+    {
+        if (_tableData.TryGetValue(year, out var vals))
+        {
+            var count = vals.Count(v => v > 0);
+            if (count > 0) return count;
+        }
+        return Math.Max(1, _chartLabelsCount);
+    }
+
+    private decimal GetActivePeriodAverage(int year)
+    {
+        var total = _summary.RevenueByYear.TryGetValue(year, out var t) ? t : 0m;
+        return total / GetActivePeriodCount(year);
+    }
+
+    private (decimal Growth, bool IsPartial, decimal CurrentOverlap, decimal PriorOverlap) GetLikeForLikeGrowth(int year, int previousYear)
+    {
+        if (!_tableData.TryGetValue(year, out var curVals) || !_tableData.TryGetValue(previousYear, out var prevVals))
+        {
+            var cur = _summary.RevenueByYear.TryGetValue(year, out var c) ? c : 0m;
+            var prev = _summary.RevenueByYear.TryGetValue(previousYear, out var p) ? p : 0m;
+            return (prev > 0 ? ((cur - prev) / prev) * 100m : 0m, false, cur, prev);
+        }
+
+        int len = Math.Min(curVals.Count, prevVals.Count);
+        int activePeriods = curVals.Count(v => v > 0);
+        bool isPartial = activePeriods > 0 && activePeriods < len;
+
+        decimal curSum = 0m;
+        decimal prevSum = 0m;
+        for (int i = 0; i < len; i++)
+        {
+            if (!isPartial || curVals[i] > 0)
+            {
+                curSum += curVals[i];
+                prevSum += prevVals[i];
+            }
+        }
+
+        decimal growth = prevSum > 0 ? ((curSum - prevSum) / prevSum) * 100m : 0m;
+        return (growth, isPartial, curSum, prevSum);
     }
 
     private async Task RenderDataPoints(List<FinancialDataPoint> dataPoints)

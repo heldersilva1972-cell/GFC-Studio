@@ -15,5 +15,7 @@ namespace GFC.Core.Models
         public string Name { get; set; } = string.Empty;
 
         public bool IsActive { get; set; } = true;
+
+        public bool ShowTokensCategory { get; set; } = true;
     }
 }

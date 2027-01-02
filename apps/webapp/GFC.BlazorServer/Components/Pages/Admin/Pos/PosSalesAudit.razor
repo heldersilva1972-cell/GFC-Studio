@@ -4507,6 +4507,12 @@
                                 <div class="d-flex justify-content-between align-items-center mb-3">
                                     <h4 class="fw-black mb-0 text-primary">PRODUCT SALES SUMMARY</h4>
                                     <div class="d-flex gap-2 align-items-center">
+                                        @if (!string.IsNullOrEmpty(_selectedRevenueStation))
+                                        {
+                                            <div class="badge bg-info-subtle text-dark p-2 rounded-pill px-3 fw-bold border border-info-subtle">
+                                                <i class="bi bi-display me-1"></i>@_selectedRevenueStation
+                                            </div>
+                                        }
                                         @if (FilterShiftId.HasValue && SelectedZReport != null)
                                         {
                                             <div class="badge bg-primary text-white p-2 rounded-pill px-3 fw-bold border shadow-sm">
@@ -4552,6 +4558,10 @@
                                             <th class="ps-4">PRODUCT</th>
                                             <th class="text-center">CATEGORY</th>
                                             <th class="text-center">QTY SOLD</th>
+                                            @if (string.IsNullOrEmpty(_selectedRevenueStation))
+                                            {
+                                                <th class="text-center">BY TERMINAL</th>
+                                            }
                                             <th class="text-center">TOKENS USED</th>
                                             <th class="pe-4 text-end">REVENUE</th>
                                         </tr>
@@ -4559,10 +4569,11 @@
                                     <tbody>
                                         @{
                                             var filtered = GetFilteredSummaryResults().ToList();
+                                            var isCombinedFeed = string.IsNullOrEmpty(_selectedRevenueStation);
                                         }
                                         @if (!filtered.Any())
                                         {
-                                            <tr><td colspan="5" class="text-center py-5 text-muted">No sales items found in this period.</td></tr>
+                                            <tr><td colspan="@(isCombinedFeed ? 6 : 5)" class="text-center py-5 text-muted">No sales items found in this period.</td></tr>
                                         }
                                         else
                                         {
@@ -4572,6 +4583,30 @@
                                                     <td class="ps-4 fw-black">@item.Name</td>
                                                     <td class="text-center"><span class="badge bg-light text-secondary border rounded-pill px-3 fw-bold small">@item.Category</span></td>
                                                     <td class="text-center fw-bold">@item.Quantity</td>
+                                                    @if (isCombinedFeed)
+                                                    {
+                                                        <td class="text-center">
+                                                            @if (item.TerminalBreakdowns != null && item.TerminalBreakdowns.Any())
+                                                            {
+                                                                <div class="d-flex justify-content-center flex-wrap gap-1">
+                                                                    @foreach (var tb in item.TerminalBreakdowns)
+                                                                    {
+                                                                        bool isUp = tb.TerminalName.Contains("Upstairs", StringComparison.OrdinalIgnoreCase);
+                                                                        string shortName = tb.TerminalName.Replace(" BAR POS", "", StringComparison.OrdinalIgnoreCase).Replace(" POS", "", StringComparison.OrdinalIgnoreCase).Trim();
+                                                                        <span class="badge rounded-pill px-2 py-1 fw-bold"
+                                                                              style="@(isUp ? "background: #fef3c7; color: #92400e; border: 1px solid #fcd34d;" : "background: #e0f2fe; color: #075985; border: 1px solid #7dd3fc;") font-size: 0.68rem;"
+                                                                              title="@tb.TerminalName: @tb.Quantity sold (@tb.Revenue.ToString("C"))">
+                                                                            @shortName: @tb.Quantity
+                                                                        </span>
+                                                                    }
+                                                                </div>
+                                                            }
+                                                            else
+                                                            {
+                                                                <span class="text-muted opacity-50">-</span>
+                                                            }
+                                                        </td>
+                                                    }
                                                     <td class="text-center">
                                                         @if (item.TokensRedeemed > 0)
                                                         {
@@ -4596,6 +4631,10 @@
                                                 <td class="ps-4 py-3">TOTAL VOLUME</td>
                                                 <td class="text-center"></td>
                                                 <td class="text-center py-3">@filtered.Sum(x => x.Quantity)</td>
+                                                @if (isCombinedFeed)
+                                                {
+                                                    <td class="text-center py-3"></td>
+                                                }
                                                 <td class="text-center py-3 text-primary">
                                                     @if (filtered.Sum(x => x.TokensRedeemed) > 0)
                                                     {
@@ -7468,6 +7507,12 @@
                                         </div>
                                     </div>
                                     <div class="d-flex gap-2 align-items-center">
+                                        @if (!string.IsNullOrEmpty(_selectedRevenueStation))
+                                        {
+                                            <div class="badge bg-info-subtle text-dark p-2 rounded-pill px-3 fw-bold border border-info-subtle">
+                                                <i class="bi bi-display me-1"></i>@_selectedRevenueStation
+                                            </div>
+                                        }
                                         @if (FilterShiftId.HasValue && SelectedZReport != null)
                                         {
                                             <div class="badge bg-primary text-white p-2 rounded-pill px-3 fw-bold border shadow-sm">
@@ -7981,6 +8026,12 @@
                                         </div>
                                     </div>
                                     <div class="d-flex gap-2 align-items-center">
+                                        @if (!string.IsNullOrEmpty(_selectedRevenueStation))
+                                        {
+                                            <div class="badge bg-info-subtle text-dark p-2 rounded-pill px-3 fw-bold border border-info-subtle">
+                                                <i class="bi bi-display me-1"></i>@_selectedRevenueStation
+                                            </div>
+                                        }
                                         @if (FilterShiftId.HasValue && SelectedZReport != null)
                                         {
                                             <div class="badge bg-primary text-white p-2 rounded-pill px-3 fw-bold border shadow-sm">
@@ -11445,7 +11496,30 @@
 
     private IEnumerable<SummaryResult> GetFilteredSummaryResults()
     {
-        var query = SummaryResults.AsEnumerable();
+        IEnumerable<SummaryResult> query;
+        if (!string.IsNullOrEmpty(_selectedRevenueStation))
+        {
+            query = SummaryResults
+                .Select(x => {
+                    var tb = x.TerminalBreakdowns?.FirstOrDefault(t => string.Equals(t.TerminalName, _selectedRevenueStation, StringComparison.OrdinalIgnoreCase));
+                    if (tb == null || tb.Quantity == 0) return null;
+                    return new SummaryResult
+                    {
+                        Name = x.Name,
+                        Category = x.Category,
+                        Quantity = tb.Quantity,
+                        Revenue = tb.Revenue,
+                        TokensRedeemed = tb.TokensRedeemed,
+                        TerminalBreakdowns = new List<TerminalItemBreakdown> { tb }
+                    };
+                })
+                .Where(x => x != null)
+                .Cast<SummaryResult>();
+        }
+        else
+        {
+            query = SummaryResults.AsEnumerable();
+        }
         
         if (SelectedCategoryFilter != "ALL")
         {
@@ -15671,6 +15745,14 @@
         public string EventType { get; set; } = "RunningTab";
     }
 
+    public class TerminalItemBreakdown
+    {
+        public string TerminalName { get; set; } = "";
+        public int Quantity { get; set; }
+        public decimal Revenue { get; set; }
+        public int TokensRedeemed { get; set; }
+    }
+
     public class SummaryResult
     {
         public string Name { get; set; } = "";
@@ -15678,6 +15760,7 @@
         public decimal Revenue { get; set; }
         public string Category { get; set; } = "MISC";
         public int TokensRedeemed { get; set; }
+        public List<TerminalItemBreakdown> TerminalBreakdowns { get; set; } = new();
     }
 
     private async Task SetPreset(string preset)
@@ -16525,14 +16608,37 @@
                 if (FilterShiftValue == "CURRENT")
                 {
                     SelectedZReport = null;
-                    var latestZ = await db.PosZReports.AsNoTracking()
-                        .Where(r => string.IsNullOrEmpty(FilterTerminal) || r.TerminalName == FilterTerminal)
-                        .OrderByDescending(r => r.Timestamp)
-                        .FirstOrDefaultAsync();
-
-                    if (latestZ != null)
+                    if (!string.IsNullOrEmpty(FilterTerminal))
                     {
-                        salesQuery = salesQuery.Where(s => s.Timestamp > latestZ.Timestamp);
+                        var latestZ = await db.PosZReports.AsNoTracking()
+                            .Where(r => r.TerminalName == FilterTerminal)
+                            .OrderByDescending(r => r.Timestamp)
+                            .FirstOrDefaultAsync();
+
+                        if (latestZ != null)
+                        {
+                            salesQuery = salesQuery.Where(s => s.Timestamp > latestZ.Timestamp);
+                        }
+                    }
+                    else
+                    {
+                        // Evaluate each terminal against its OWN latest Z-report so closing one terminal
+                        // (e.g., Upstairs Bar POS) never hides an open shift on another terminal (e.g., Downstairs Bar POS).
+                        var latestByTerminal = await db.PosZReports.AsNoTracking()
+                            .GroupBy(r => r.TerminalName)
+                            .Select(g => new { TerminalName = g.Key, LatestTimestamp = g.Max(r => r.Timestamp) })
+                            .ToListAsync();
+
+                        var candidateSales = await salesQuery.OrderByDescending(s => s.Timestamp).ToListAsync();
+                        var latestMap = latestByTerminal.ToDictionary(x => x.TerminalName ?? "", x => x.LatestTimestamp, StringComparer.OrdinalIgnoreCase);
+                        var openShiftSales = candidateSales
+                            .Where(s => !latestMap.TryGetValue(s.TerminalName ?? "", out var lastZ) || s.Timestamp > lastZ)
+                            .ToList();
+
+                        salesQuery = null!;
+                        Sales = openShiftSales;
+                        _salesRenderLimit = SalesRenderPageSize;
+                        _allSalesForStats = openShiftSales.Where(s => !s.IsVoided).ToList();
                     }
                 }
                 else if (FilterShiftId.HasValue)
@@ -16559,7 +16665,9 @@
                     }
                 }
 
-                var allWindowSales = await salesQuery.OrderByDescending(s => s.Timestamp).ToListAsync();
+                var allWindowSales = salesQuery != null
+                    ? await salesQuery.OrderByDescending(s => s.Timestamp).ToListAsync()
+                    : Sales;
                 Sales = allWindowSales;
                 _salesRenderLimit = SalesRenderPageSize;
                 _allSalesForStats = allWindowSales.Where(s => !s.IsVoided).ToList();
@@ -16680,7 +16788,7 @@
             TotalTokensSold = allItems.Where(i => i != null && i.Category == "TOKENS").Sum(i => i.Quantity);
             TotalTokensRedeemed = allItems.Where(i => i != null && (i.Name ?? "").Contains("(TOKEN)") && i.Price == 0).Sum(i => i.Quantity);
 
-            // Calculate Item Sales Summary for ITEMS Tab
+            // Calculate Item Sales Summary for ITEMS Tab (preserving TerminalName per sold item)
             // PERF: build name->category lookups once instead of scanning both catalogs per sold item
             // (a full year of sales made the old nested scan extremely slow).
             var liqCatLookup = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
@@ -16697,56 +16805,73 @@
             }
             var cleanNameCache = new Dictionary<string, string>();
 
-            var cleanItems = allItems.Where(i => i != null)
-                                    .Select(i => {
-                                        var rawName = i.Name ?? "";
-                                        if (!cleanNameCache.TryGetValue(rawName, out var cleanName))
-                                        {
-                                            cleanName = CleanProductName(rawName);
-                                            cleanNameCache[rawName] = cleanName;
-                                        }
-                                        
-                                        liqCatLookup.TryGetValue(cleanName, out var liqCat);
-                                        itemCatLookup.TryGetValue(cleanName, out var dbItemCat);
-                                        
-                                        string itemCategory = "MISC";
-                                        if (!string.IsNullOrWhiteSpace(liqCat) && !liqCat.Equals("MISC", StringComparison.OrdinalIgnoreCase) && !liqCat.Equals("INHERITED", StringComparison.OrdinalIgnoreCase))
-                                        {
-                                            itemCategory = liqCat;
-                                        }
-                                        else if (!string.IsNullOrWhiteSpace(dbItemCat) && !dbItemCat.Equals("MISC", StringComparison.OrdinalIgnoreCase) && !dbItemCat.Equals("INHERITED", StringComparison.OrdinalIgnoreCase))
-                                        {
-                                            itemCategory = dbItemCat;
-                                        }
-                                        else if (!string.IsNullOrWhiteSpace(i.Category) && !i.Category.Equals("SHIFT TOTAL", StringComparison.OrdinalIgnoreCase) && !i.Category.Equals("MISC", StringComparison.OrdinalIgnoreCase))
-                                        {
-                                            itemCategory = i.Category;
-                                        }
- 
-                                        return new ProductItem {
-                                            Name = cleanName,
-                                            Quantity = i.Quantity,
-                                            Price = i.Price,
-                                            Category = itemCategory.ToUpper(),
-                                            IsTokenApplied = i.IsTokenApplied || (i.Name ?? "").Contains("(TOKEN)") || (i.Name ?? "").Contains("(CREDITED)")
-                                        };
-                                    })
-                                    .Where(i => !string.IsNullOrEmpty(i.Name) && 
-                                                !i.Name.Contains("DEPOSIT", StringComparison.OrdinalIgnoreCase) && 
-                                                !i.Name.Contains("CORRECTION", StringComparison.OrdinalIgnoreCase) && 
-                                                !i.Name.Contains("NO SALE", StringComparison.OrdinalIgnoreCase) && 
-                                                !i.Name.Contains("CREDIT", StringComparison.OrdinalIgnoreCase) && 
-                                                i.Category != "TOKEN_CREDIT")
-                                    .ToList();
- 
-            SummaryResults = cleanItems.GroupBy(i => new { Name = i.Name, Category = i.Category })
+            var cleanItemsWithTerminal = _allSalesForStats
+                .SelectMany(s => GetItemsList(s.ItemsJson)
+                    .Where(i => i != null)
+                    .Select(i => (Terminal: string.IsNullOrWhiteSpace(s.TerminalName) ? "Unknown" : s.TerminalName.Trim(), Item: i)))
+                .Select(pair => {
+                    var i = pair.Item;
+                    var rawName = i.Name ?? "";
+                    if (!cleanNameCache.TryGetValue(rawName, out var cleanName))
+                    {
+                        cleanName = CleanProductName(rawName);
+                        cleanNameCache[rawName] = cleanName;
+                    }
+                    
+                    liqCatLookup.TryGetValue(cleanName, out var liqCat);
+                    itemCatLookup.TryGetValue(cleanName, out var dbItemCat);
+                    
+                    string itemCategory = "MISC";
+                    if (!string.IsNullOrWhiteSpace(liqCat) && !liqCat.Equals("MISC", StringComparison.OrdinalIgnoreCase) && !liqCat.Equals("INHERITED", StringComparison.OrdinalIgnoreCase))
+                    {
+                        itemCategory = liqCat;
+                    }
+                    else if (!string.IsNullOrWhiteSpace(dbItemCat) && !dbItemCat.Equals("MISC", StringComparison.OrdinalIgnoreCase) && !dbItemCat.Equals("INHERITED", StringComparison.OrdinalIgnoreCase))
+                    {
+                        itemCategory = dbItemCat;
+                    }
+                    else if (!string.IsNullOrWhiteSpace(i.Category) && !i.Category.Equals("SHIFT TOTAL", StringComparison.OrdinalIgnoreCase) && !i.Category.Equals("MISC", StringComparison.OrdinalIgnoreCase))
+                    {
+                        itemCategory = i.Category;
+                    }
+
+                    return new {
+                        TerminalName = pair.Terminal,
+                        Item = new ProductItem {
+                            Name = cleanName,
+                            Quantity = i.Quantity,
+                            Price = i.Price,
+                            Category = itemCategory.ToUpper(),
+                            IsTokenApplied = i.IsTokenApplied || (i.Name ?? "").Contains("(TOKEN)") || (i.Name ?? "").Contains("(CREDITED)")
+                        }
+                    };
+                })
+                .Where(x => !string.IsNullOrEmpty(x.Item.Name) && 
+                            !x.Item.Name.Contains("DEPOSIT", StringComparison.OrdinalIgnoreCase) && 
+                            !x.Item.Name.Contains("CORRECTION", StringComparison.OrdinalIgnoreCase) && 
+                            !x.Item.Name.Contains("NO SALE", StringComparison.OrdinalIgnoreCase) && 
+                            !x.Item.Name.Contains("CREDIT", StringComparison.OrdinalIgnoreCase) && 
+                            x.Item.Category != "TOKEN_CREDIT")
+                .ToList();
+
+            SummaryResults = cleanItemsWithTerminal.GroupBy(x => new { Name = x.Item.Name, Category = x.Item.Category })
                                     .Select(g => new SummaryResult 
                                     { 
                                         Name = g.Key.Name, 
                                         Category = g.Key.Category,
-                                        Quantity = g.Sum(i => i.Quantity),
-                                        Revenue = g.Sum(i => i.Price * i.Quantity),
-                                        TokensRedeemed = g.Where(i => i.IsTokenApplied).Sum(i => i.Quantity)
+                                        Quantity = g.Sum(x => x.Item.Quantity),
+                                        Revenue = g.Sum(x => x.Item.Price * x.Item.Quantity),
+                                        TokensRedeemed = g.Where(x => x.Item.IsTokenApplied).Sum(x => x.Item.Quantity),
+                                        TerminalBreakdowns = g.GroupBy(x => x.TerminalName, StringComparer.OrdinalIgnoreCase)
+                                                              .Select(tg => new TerminalItemBreakdown
+                                                              {
+                                                                  TerminalName = tg.First().TerminalName,
+                                                                  Quantity = tg.Sum(x => x.Item.Quantity),
+                                                                  Revenue = tg.Sum(x => x.Item.Price * x.Item.Quantity),
+                                                                  TokensRedeemed = tg.Where(x => x.Item.IsTokenApplied).Sum(x => x.Item.Quantity)
+                                                              })
+                                                              .OrderBy(tb => tb.TerminalName, StringComparer.OrdinalIgnoreCase)
+                                                              .ToList()
                                     })
                                     .ToList();
 

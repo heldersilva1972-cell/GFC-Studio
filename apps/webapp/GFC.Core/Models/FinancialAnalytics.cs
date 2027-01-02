@@ -197,5 +197,15 @@ namespace GFC.Core.Models
         public decimal Amount { get; set; }
         public string SourceUrl { get; set; } = "";
     }
+
+    public class AnnualIncomeSummaryRowDto
+    {
+        public int Year { get; set; }
+        public decimal DownstairsBarSales { get; set; }
+        public decimal UpstairsBarSales { get; set; }
+        public decimal LotteryEarnings { get; set; }
+        public decimal MembershipDues { get; set; }
+        public decimal TotalRevenue => DownstairsBarSales + UpstairsBarSales + LotteryEarnings + MembershipDues;
+    }
 }
 

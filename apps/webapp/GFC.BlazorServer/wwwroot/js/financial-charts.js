@@ -40,9 +40,12 @@ window.financialCharts = {
 
         const isStacked = config.datasets.some(d => d.stack);
 
-        // If existing chart instance is pointing to a detached or replaced canvas element, destroy it first
+        // If existing chart instance is pointing to a detached/replaced canvas OR changed chart type, destroy it first
+        const targetType = config.type || 'bar';
         if (this.charts[canvasId]) {
-            if (!document.body.contains(this.charts[canvasId].canvas) || this.charts[canvasId].canvas !== el) {
+            if (!document.body.contains(this.charts[canvasId].canvas) ||
+                this.charts[canvasId].canvas !== el ||
+                this.charts[canvasId].config.type !== targetType) {
                 try { this.charts[canvasId].destroy(); } catch (e) {}
                 delete this.charts[canvasId];
             }
@@ -58,6 +61,7 @@ window.financialCharts = {
 
             for (let i = 0; i < datasets.length; i++) {
                 if (chart.data.datasets[i]) {
+                    chart.data.datasets[i].label = datasets[i].label;
                     chart.data.datasets[i].data = datasets[i].data;
                     chart.data.datasets[i].backgroundColor = datasets[i].backgroundColor;
                     chart.data.datasets[i].borderColor = datasets[i].borderColor;

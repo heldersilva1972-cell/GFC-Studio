@@ -35,8 +35,13 @@
                     <button class="btn @(_activeView == "compare" ? "btn-dark" : "btn-outline-secondary") fw-bold px-3" @onclick='() => SetView("compare")'>
                         <i class="bi bi-arrow-left-right me-1"></i> Period Comparison
                     </button>
+                    <button class="btn @(_activeView == "summary" ? "btn-dark" : "btn-outline-secondary") fw-bold px-3" @onclick='() => SetView("summary")'>
+                        <i class="bi bi-table me-1"></i> Financial Summary
+                    </button>
                 </div>
 
+                @if (_activeView != "summary")
+                {
                 <!-- PERIOD SCOPE TOGGLE: FULL YEAR (12 MONTHS) VS SINGLE MONTH VIEW -->
                 <div class="btn-group shadow-sm" role="group">
                     <button class="btn @(_isFullYear ? "btn-success" : "btn-outline-secondary") fw-bold px-3" @onclick="SetFullYearMode">
@@ -69,8 +74,9 @@
                         }
                     </select>
                 </div>
+                }
 
-                <button class="btn btn-outline-secondary rounded-3 shadow-sm px-3" @onclick="LoadData" title="Refresh Data">
+                <button class="btn btn-outline-secondary rounded-3 shadow-sm px-3" @onclick="RefreshCurrentView" title="Refresh Data">
                     <i class="bi bi-arrow-clockwise"></i>
                 </button>
             </div>
@@ -80,7 +86,7 @@
         {
 
 
-            @if (_activeView != "compare")
+            @if (_activeView != "compare" && _activeView != "summary")
             {
                 <!-- TOP STAT CARDS -->
                 <div class="row row-cols-1 row-cols-md-2 row-cols-xl-5 g-3 mt-1">
@@ -336,6 +342,90 @@
                 </div>
             </div>
         }
+        else if (_activeView == "summary")
+        {
+            <div class="container-fluid py-4">
+                <div class="card border-0 shadow-sm rounded-4 bg-white p-4">
+                    @if (_isLoadingAnnualSummary)
+                    {
+                        <div class="text-center py-5">
+                            <div class="spinner-border text-success" role="status"></div>
+                            <div class="text-muted small fw-bold mt-2">Loading annual summary...</div>
+                        </div>
+                    }
+                    else if (_annualSummary == null || !_annualSummary.Any())
+                    {
+                        <div class="text-center py-5 text-muted">No annual revenue data available.</div>
+                    }
+                    else
+                    {
+                        var lifetimeDownstairs = _annualSummary.Sum(r => r.DownstairsBarSales);
+                        var lifetimeUpstairs = _annualSummary.Sum(r => r.UpstairsBarSales);
+                        var lifetimeLottery = _annualSummary.Sum(r => r.LotteryEarnings);
+                        var lifetimeDues = _annualSummary.Sum(r => r.MembershipDues);
+                        var lifetimeTotal = _annualSummary.Sum(r => r.TotalRevenue);
+
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4 pb-3 border-bottom">
+                            <div>
+                                <h2 class="h4 fw-black text-dark mb-1">Financial Summary</h2>
+                                <p class="text-muted small mb-0">Overview of all club income streams by year</p>
+                            </div>
+                            <div class="d-flex align-items-center gap-4 flex-wrap bg-light border rounded-4 px-4 py-2">
+                                <div class="text-end">
+                                    <div class="text-muted fw-bold text-uppercase" style="font-size: 0.65rem; letter-spacing: 0.5px;">Downstairs Bar</div>
+                                    <div class="fs-5 fw-black text-dark">@lifetimeDownstairs.ToString("C0")</div>
+                                </div>
+                                <div class="text-end">
+                                    <div class="text-muted fw-bold text-uppercase" style="font-size: 0.65rem; letter-spacing: 0.5px;">Upstairs Bar</div>
+                                    <div class="fs-5 fw-black" style="color: #d97706;">@lifetimeUpstairs.ToString("C0")</div>
+                                </div>
+                                <div class="text-end">
+                                    <div class="text-muted fw-bold text-uppercase" style="font-size: 0.65rem; letter-spacing: 0.5px;">Lottery</div>
+                                    <div class="fs-5 fw-black text-primary">@lifetimeLottery.ToString("C0")</div>
+                                </div>
+                                <div class="text-end">
+                                    <div class="text-muted fw-bold text-uppercase" style="font-size: 0.65rem; letter-spacing: 0.5px;">Dues</div>
+                                    <div class="fs-5 fw-black text-info">@lifetimeDues.ToString("C0")</div>
+                                </div>
+                                <div class="text-end border-start ps-4">
+                                    <div class="text-muted fw-bold text-uppercase" style="font-size: 0.65rem; letter-spacing: 0.5px;">Total Revenue</div>
+                                    <div class="fs-4 fw-black text-success">@lifetimeTotal.ToString("C0")</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <h5 class="fw-bold text-primary mb-3">Annual Performance</h5>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th class="py-3 px-3 text-muted small fw-bold text-uppercase">Year</th>
+                                        <th class="py-3 px-3 text-end text-muted small fw-bold text-uppercase">Downstairs Bar</th>
+                                        <th class="py-3 px-3 text-end text-muted small fw-bold text-uppercase">Upstairs Bar</th>
+                                        <th class="py-3 px-3 text-end text-muted small fw-bold text-uppercase">Lottery Earnings</th>
+                                        <th class="py-3 px-3 text-end text-muted small fw-bold text-uppercase">Membership Dues</th>
+                                        <th class="py-3 px-3 text-end text-muted small fw-bold text-uppercase">Total Revenue</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var row in _annualSummary)
+                                    {
+                                        <tr>
+                                            <td class="py-3 px-3 fw-black text-dark">@row.Year</td>
+                                            <td class="py-3 px-3 text-end fw-semibold text-dark">@row.DownstairsBarSales.ToString("C0")</td>
+                                            <td class="py-3 px-3 text-end fw-semibold" style="color: #d97706;">@row.UpstairsBarSales.ToString("C0")</td>
+                                            <td class="py-3 px-3 text-end fw-semibold text-primary">@row.LotteryEarnings.ToString("C0")</td>
+                                            <td class="py-3 px-3 text-end fw-semibold text-info">@row.MembershipDues.ToString("C0")</td>
+                                            <td class="py-3 px-3 text-end fw-black text-success">@row.TotalRevenue.ToString("C0")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
         else if (_activeView == "chart")
         {
             <!-- GRAPHICAL VIEW: VISUAL BREAKDOWN CHARTS -->
@@ -539,6 +629,8 @@
     private bool _showAllWarnings = false;
     private bool _dismissAuditBanner = false;
     private string _activeView = "chart";
+    private List<AnnualIncomeSummaryRowDto>? _annualSummary;
+    private bool _isLoadingAnnualSummary = false;
 
     private string _compareLayout = "separated"; // "separated" or "stacked"
     private int _compareYear = 0; // 0 = Prior Period, or specific comparison year (e.g. 2025)
@@ -639,11 +731,44 @@
         }
     }
 
+    private async Task RefreshCurrentView()
+    {
+        if (_activeView == "summary")
+        {
+            await LoadAnnualSummaryAsync(force: true);
+        }
+        else
+        {
+            await LoadData();
+        }
+    }
+
+    private async Task LoadAnnualSummaryAsync(bool force = false)
+    {
+        if (!force && _annualSummary != null) return;
+        _isLoadingAnnualSummary = true;
+        StateHasChanged();
+        try
+        {
+            _annualSummary = await FinancialService.GetAnnualIncomeSummaryAsync();
+        }
+        catch { }
+        finally
+        {
+            _isLoadingAnnualSummary = false;
+            StateHasChanged();
+        }
+    }
+
     private async Task SetView(string view)
     {
         _activeView = view;
         StateHasChanged();
-        if (_activeView == "chart" || _activeView == "compare")
+        if (_activeView == "summary")
+        {
+            await LoadAnnualSummaryAsync();
+        }
+        else if (_activeView == "chart" || _activeView == "compare")
         {
             await Task.Delay(100);
             await RenderChartsAsync();
@@ -796,6 +921,8 @@
 
             foreach (var entry in _summary.LedgerEntries)
             {
+                if (!isFullYear && (entry.Date.Year != _selectedYear || entry.Date.Month != _selectedMonth)) continue;
+                if (isFullYear && entry.Date.Year != _selectedYear) continue;
                 int index = isFullYear ? (entry.Date.Month - 1) : (entry.Date.Day - 1);
                 if (index >= 0 && index < dataPointsCount)
                 {

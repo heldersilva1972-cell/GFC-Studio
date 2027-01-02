@@ -298,6 +298,7 @@ public class PosApiController : ControllerBase
             
             int? profileId = null;
             string profileName = "Default Retail (No Profile)";
+            bool showTokens = true;
             if (!string.IsNullOrWhiteSpace(terminalName))
             {
                 try
@@ -373,6 +374,7 @@ public class PosApiController : ControllerBase
                         if (terminal.MenuProfile != null)
                         {
                             profileName = terminal.MenuProfile.Name;
+                            showTokens = terminal.MenuProfile.ShowTokensCategory;
                         }
                     }
                 }
@@ -625,9 +627,14 @@ public class PosApiController : ControllerBase
                 .ToList();
 
 
-            if (!categories.Contains("TOKENS")) categories.Add("TOKENS");
+            if (showTokens)
+            {
+                if (!categories.Contains("TOKENS")) categories.Add("TOKENS");
+            }
 
-            var tokens = await db.PosTokens.Where(t => t.IsActive).OrderBy(t => t.Name).ToListAsync();
+            var tokens = showTokens
+                ? await db.PosTokens.Where(t => t.IsActive).OrderBy(t => t.Name).ToListAsync()
+                : new List<PosToken>();
             
             var activeEvents = new List<ActiveEvent>();
             try {

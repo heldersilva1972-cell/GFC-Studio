@@ -166,6 +166,43 @@
                     </div>
 
                     <div class="flex-grow-1 overflow-y-auto pe-2 scroll-area">
+                        @if (selectedProfileId > 0 && profiles != null)
+                        {
+                            var activeProfile = profiles.FirstOrDefault(p => p.Id == selectedProfileId);
+                            if (activeProfile != null)
+                            {
+                                <div class="border border-2 rounded-4 p-3 mb-3 shadow-sm flex-shrink-0 @(activeProfile.ShowTokensCategory ? "border-success-subtle bg-success-subtle bg-opacity-10" : "border-warning-subtle bg-warning-subtle bg-opacity-10")">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <div>
+                                            <h6 class="fw-black mb-1 text-dark">
+                                                <i class="bi bi-ticket-perforated-fill me-2 @(activeProfile.ShowTokensCategory ? "text-success" : "text-warning")"></i>
+                                                Enable Tokens on "@activeProfile.Name" Profile
+                                            </h6>
+                                            <div class="text-muted small">
+                                                When OFF, terminals using <strong>@activeProfile.Name</strong> will hide the <strong>TOKENS</strong> category tab, <strong>Redeem Tokens</strong> button, and gift token icon.
+                                            </div>
+                                        </div>
+                                        <div class="d-flex align-items-center gap-3 ms-3 flex-shrink-0">
+                                            <span class="badge rounded-pill px-3 py-1 fw-bold @(activeProfile.ShowTokensCategory ? "bg-success" : "bg-secondary")" style="font-size: 0.75rem;">
+                                                @(activeProfile.ShowTokensCategory ? "ON" : "OFF")
+                                            </span>
+                                            <div class="form-check form-switch m-0" style="transform: scale(1.25);">
+                                                <input class="form-check-input" type="checkbox" role="switch"
+                                                       checked="@activeProfile.ShowTokensCategory"
+                                                       @onchange="(e) => ToggleProfileTokensVisibility(activeProfile, e.Value)" />
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        }
+                        else
+                        {
+                            <div class="alert alert-light border rounded-4 py-2 px-3 mb-3 small text-muted">
+                                <i class="bi bi-info-circle me-1"></i> Select a specific profile in the <strong>MENU PROFILE</strong> dropdown at the top-right to show or hide tokens for that profile.
+                            </div>
+                        }
+
                         <!-- Token Manager Guide -->
                         <div class="alert border-0 shadow-sm rounded-4 p-3 mb-4 d-flex align-items-start gap-3" style="background-color: #f0f9ff; border-left: 5px solid #0284c7 !important;">
                             <i class="bi bi-ticket-perforated-fill fs-4 text-info mt-1"></i>
@@ -4678,6 +4715,30 @@
         using var db = await DbFactory.CreateDbContextAsync();
         profiles = await db.PosMenuProfiles.Where(p => !p.IsDeleted).OrderBy(p => p.Name).ToListAsync();
         terminals = await db.PosTerminals.Where(t => !t.IsDeleted).OrderBy(t => t.TerminalName).ToListAsync();
+    }
+
+    private async Task ToggleProfileTokensVisibility(PosMenuProfile profile, object? val)
+    {
+        if (val is not bool isChecked) return;
+        try
+        {
+            using var db = await DbFactory.CreateDbContextAsync();
+            var orig = await db.PosMenuProfiles.FindAsync(profile.Id);
+            if (orig != null)
+            {
+                orig.ShowTokensCategory = isChecked;
+                await db.SaveChangesAsync();
+                profile.ShowTokensCategory = isChecked;
+                await ToastService.ShowSuccess(isChecked
+                    ? $"Tokens enabled on \"{profile.Name}\" profile."
+                    : $"Tokens hidden on \"{profile.Name}\" profile.");
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            await ToastService.ShowError($"Error updating token visibility: {ex.Message}");
+        }
     }
 
     private async Task SelectProfilesTab()

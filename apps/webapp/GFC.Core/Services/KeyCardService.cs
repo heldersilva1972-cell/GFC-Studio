@@ -40,13 +40,14 @@ public class KeyCardService
             return new KeyCardEligibilityResult(false, false, false, false, false, null, "PENDING", "Member is PENDING (Missing Accepted Date)");
         }
 
-        // Check if member is a board member (director) for this year
+        // Check if member is a board member (director) for this year / previous year
         var isBoardMember = _boardRepository.IsBoardMemberForYear(memberId, year);
+        var wasBoardMemberPrevYear = _boardRepository.IsBoardMemberForYear(memberId, year - 1);
         var settings = _duesYearSettingsRepository.GetSettingsForYear(year);
         
         // Satisfied if: Board Member, Life Member, Paid, Waived, OR Newly Accepted this year
         var currentYearSatisfied = isBoardMember || _duesRepository.MemberHasPaidOrWaivedDuesForYear(memberId, year) || MemberStatusHelper.IsNewlyAccepted(member, year);
-        var previousYearSatisfied = isBoardMember || _duesRepository.MemberHasPaidOrWaivedDuesForYear(memberId, year - 1);
+        var previousYearSatisfied = wasBoardMemberPrevYear || _duesRepository.MemberHasPaidOrWaivedDuesForYear(memberId, year - 1);
 
         return GetEligibilityBulk(member, year, settings, currentYearSatisfied, previousYearSatisfied);
     }
@@ -82,8 +83,9 @@ public class KeyCardService
 
         var evaluationYear = year ?? DateTime.Today.Year;
         
-        // Check if member is a board member (director) for this year
+        // Check if member is a board member (director) for this year / previous year
         var isBoardMember = _boardRepository.IsBoardMemberForYear(member.MemberID, evaluationYear);
+        var wasBoardMemberPrevYear = _boardRepository.IsBoardMemberForYear(member.MemberID, evaluationYear - 1);
         var isLifeMember = MemberStatusHelper.IsLifeStatus(member.Status);
         
         var graceEndDate = _duesYearSettingsRepository.GetSettingsForYear(evaluationYear)?.GraceEndDate?.Date;
@@ -92,7 +94,7 @@ public class KeyCardService
         
         // Satisfied if: Board Member, Life Member, Paid, Waived, OR Newly Accepted this year
         var currentYearSatisfied = isBoardMember || isLifeMember || _duesRepository.MemberHasPaidOrWaivedDuesForYear(member.MemberID, evaluationYear) || MemberStatusHelper.IsNewlyAccepted(member, evaluationYear);
-        var previousYearSatisfied = isBoardMember || isLifeMember || _duesRepository.MemberHasPaidOrWaivedDuesForYear(member.MemberID, evaluationYear - 1);
+        var previousYearSatisfied = wasBoardMemberPrevYear || isLifeMember || _duesRepository.MemberHasPaidOrWaivedDuesForYear(member.MemberID, evaluationYear - 1);
 
         return BuildEligibility(statusAllowed, currentYearSatisfied, previousYearSatisfied, member.Status, graceEndDate).Eligible;
     }
